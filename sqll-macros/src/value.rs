@@ -12,8 +12,8 @@ use proc_macro2::{Literal, Span, TokenStream};
 use quote::{ToTokens, quote};
 use syn::spanned::Spanned;
 use syn::{
-    Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, ExprUnary, Fields, Generics,
-    Ident, Lifetime, LifetimeParam, Lit, LitStr, Member, Path, Type, UnOp, Variant,
+    Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, ExprUnary, Fields, GenericParam,
+    Generics, Ident, Lifetime, LifetimeParam, Lit, LitStr, Member, Path, Type, UnOp, Variant,
 };
 
 #[derive(Clone, Copy)]
@@ -269,7 +269,7 @@ fn stmt_lifetime(generics: &Generics) -> (Lifetime, Generics) {
             let lt = Lifetime::new("'__stmt", Span::call_site());
             impl_generics
                 .params
-                .push(LifetimeParam::new(lt.clone()).into());
+                .push(GenericParam::Lifetime(LifetimeParam::new(lt.clone())));
             (lt, impl_generics)
         }
     }

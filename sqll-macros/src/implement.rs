@@ -10,8 +10,8 @@ use quote::{ToTokens, quote};
 use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::{
-    Data, DataStruct, DeriveInput, Error, Ident, Index, Lifetime, LifetimeParam, LitCStr, LitInt,
-    LitStr, Member, Path, PathArguments, PathSegment, Type,
+    Data, DataStruct, DeriveInput, Error, GenericParam, Ident, Index, Lifetime, LifetimeParam,
+    LitCStr, LitInt, LitStr, Member, Path, PathArguments, PathSegment, Type,
 };
 
 #[derive(Clone, Copy)]
@@ -260,12 +260,14 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
 
                     impl_generics = input.generics.clone();
 
-                    impl_generics.params.push(From::from(LifetimeParam {
-                        attrs: Vec::new(),
-                        lifetime: lt.clone(),
-                        colon_token: None,
-                        bounds: Punctuated::new(),
-                    }));
+                    impl_generics
+                        .params
+                        .push(GenericParam::Lifetime(LifetimeParam {
+                            attrs: Vec::new(),
+                            lifetime: lt.clone(),
+                            colon_token: None,
+                            bounds: Punctuated::new(),
+                        }));
 
                     (lt, &impl_generics)
                 }

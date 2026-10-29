@@ -393,7 +393,8 @@ fn extract_archive(out: &Path, data: &[u8], exclude: &RegexSet) -> Result<(), an
     'outer: for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
 
-        let name = RelativePath::new(file.name());
+        let name = file.name()?.into_owned();
+        let name = RelativePath::new(&name);
         let mut it = name.components();
         it.next();
         let name = it.as_relative_path();
