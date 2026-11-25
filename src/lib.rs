@@ -1313,6 +1313,122 @@ pub use sqll_macros::BindValue;
 /// # Ok::<_, Box<dyn std::error::Error>>(())
 /// ```
 ///
+/// ## Optional filters
+///
+/// Queries only take literals or constant expressions, so a filter that only
+/// applies sometimes cannot be appended to the query text when it is set.
+/// Instead the query handles both cases itself: compare against a numbered
+/// parameter that is allowed to be `NULL`, as in `(?1 IS NULL OR col = ?1)`.
+/// Binding [`None`] turns the filter off and binding [`Some`] turns it on, all
+/// with one statement prepared once:
+///
+/// ```
+/// use sqll::{OpenOptions, Prepared, SendStatement, Statements};
+///
+/// #[derive(Statements)]
+/// #[sql(read_only)]
+/// struct Read {
+///     // `?1` is the optional role, `?2` the optional minimum age.
+///     #[sql = "SELECT name FROM users"]
+///     #[sql = "WHERE (?1 IS NULL OR role = ?1)"]
+///     #[sql = "AND (?2 IS NULL OR age >= ?2)"]
+///     #[sql = "ORDER BY name"]
+///     users: SendStatement,
+/// }
+///
+/// let c = OpenOptions::new().create().read_write().open_in_memory()?;
+/// c.execute(r#"
+///     CREATE TABLE users (name TEXT, role TEXT, age INTEGER);
+///     INSERT INTO users VALUES ('Alice', 'admin', 42), ('Bob', 'guest', 72), ('Carol', 'admin', 21);
+/// "#)?;
+///
+/// let mut read = Prepared::<Read>::new(c)?;
+///
+/// read.users.bind((None::<&str>, None::<i64>))?;
+/// let names = read.users.iter::<String>().collect::<Result<Vec<_>, _>>()?;
+/// assert_eq!(names, ["Alice", "Bob", "Carol"]);
+///
+/// read.users.reset()?;
+/// read.users.bind((Some("admin"), None::<i64>))?;
+/// let names = read.users.iter::<String>().collect::<Result<Vec<_>, _>>()?;
+/// assert_eq!(names, ["Alice", "Carol"]);
+///
+/// read.users.reset()?;
+/// read.users.bind((Some("admin"), Some(30)))?;
+/// let names = read.users.iter::<String>().collect::<Result<Vec<_>, _>>()?;
+/// assert_eq!(names, ["Alice"]);
+/// # Ok::<_, Box<dyn std::error::Error>>(())
+/// ```
+///
+/// ## SQL composed at runtime
+///
+/// SQL which truly has to be put together at runtime, such as an `IN` list of
+/// a length only known at runtime or an ordering picked by the caller, does not
+/// belong in a collection. Prepare it on the connection of the guard you hold,
+/// through [`SharedGuard::connection`] or [`ExclusiveGuard::connection`] (or
+/// [`Prepared::connection`] without a pool), and bind every value as a
+/// parameter, with [`Statement::bind_iter`] when their number is only known at
+/// runtime. Never splice values into the query text: that is how SQL
+/// injection happens. Only fragments your own code chooses, like a column
+/// name picked from a fixed list, may go into the text.
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use sqll::{OpenOptions, PoolBuilder, SendStatement, Statements};
+///
+/// #[derive(Statements)]
+/// #[sql(read_only)]
+/// struct Read {
+///     #[sql = "SELECT COUNT(*) FROM users"]
+///     count: SendStatement,
+/// }
+///
+/// #[derive(Statements)]
+/// struct Write {
+///     #[sql = "INSERT INTO users (name, age) VALUES (?, ?)"]
+///     insert: SendStatement,
+/// }
+///
+/// # let dir = tempfile::tempdir()?;
+/// # let path = dir.path().join("example.db");
+/// let mut options = OpenOptions::new();
+/// options.create();
+///
+/// let pool = PoolBuilder::new(options, 4)
+///     .with_write_setup(|c| {
+///         c.execute(r#"
+///             CREATE TABLE users (name TEXT, age INTEGER);
+///             INSERT INTO users VALUES ('Alice', 42), ('Bob', 72), ('Carol', 21);
+///         "#)
+///     })
+///     .open::<Read, Write>(&path)?;
+///
+/// let pool = Arc::new(pool);
+///
+/// # tokio::runtime::Runtime::new()?.block_on(async move {
+/// // A list of names only known at runtime.
+/// let names = ["Alice", "Carol"];
+///
+/// // The text only grows by one placeholder per name, the names themselves
+/// // are bound.
+/// let placeholders = vec!["?"; names.len()].join(", ");
+///
+/// let guard = pool.shared().await?;
+///
+/// let mut stmt = guard.connection().prepare(format!(
+///     "SELECT age FROM users WHERE name IN ({placeholders}) ORDER BY age"
+/// ))?;
+///
+/// stmt.bind_iter(names)?;
+///
+/// let ages = stmt.iter::<i64>().collect::<Result<Vec<_>, _>>()?;
+/// assert_eq!(ages, [21, 42]);
+/// # Ok::<_, anyhow::Error>(())
+/// # })?;
+/// # Ok::<_, anyhow::Error>(())
+/// ```
+///
 /// ## Renamed crate
 ///
 /// When `sqll` is depended on under another name, for instance to support
@@ -1342,6 +1458,10 @@ pub use sqll_macros::BindValue;
 ///
 /// [persistent]: crate::PrepareWith::persistent
 /// [`Connection`]: crate::Connection
+/// [`SharedGuard::connection`]: crate::SharedGuard::connection
+/// [`ExclusiveGuard::connection`]: crate::ExclusiveGuard::connection
+/// [`Prepared::connection`]: crate::Prepared::connection
+/// [`Statement::bind_iter`]: crate::Statement::bind_iter
 /// [`PhantomData`]: core::marker::PhantomData
 /// [`PoolError`]: crate::PoolError
 /// [`IsReadOnly`]: crate::IsReadOnly
