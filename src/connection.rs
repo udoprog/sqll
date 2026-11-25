@@ -1089,11 +1089,14 @@ impl Connection {
     /// another one, or [`begin`] for a guard instead of a closure.
     ///
     /// Transactions do not nest. Starting one while another is open on the
-    /// same connection fails.
+    /// same connection fails, so code inside of `f` must not start its own
+    /// transaction, whether through this method or with `BEGIN`. Use
+    /// [`savepoint`] for a nested scope which rolls back on its own.
     ///
     /// [`Immediate`]: TransactionBehavior::Immediate
     /// [`transaction_with`]: Self::transaction_with
     /// [`begin`]: Self::begin
+    /// [`savepoint`]: Self::savepoint
     ///
     /// # Examples
     ///
@@ -1163,6 +1166,64 @@ impl Connection {
         E: From<Error>,
     {
         crate::transaction::run(self, behavior, || f(self))
+    }
+
+    /// Run `f` inside of a savepoint, a nested scope which can be undone on
+    /// its own.
+    ///
+    /// The savepoint is released if `f` returns `Ok`, keeping its changes as
+    /// part of the enclosing transaction. If `f` returns `Err` or panics, the
+    /// changes `f` made are rolled back and the savepoint is released, while
+    /// the enclosing transaction stays open and keeps everything done before
+    /// it.
+    ///
+    /// Unlike [`transaction`], this nests: it can be called inside of a
+    /// transaction, such as the one run by [`transaction`] or
+    /// [`ExclusiveGuard::transaction`], and inside of another savepoint. Code
+    /// which was written to run as its own transaction can use it to keep
+    /// that all-or-nothing behavior once it is called from inside of one.
+    ///
+    /// Outside of a transaction, the savepoint starts one as `BEGIN DEFERRED`
+    /// would, and releasing it commits. If that commit fails, the changes are
+    /// rolled back and the commit error is returned.
+    ///
+    /// [`transaction`]: Self::transaction
+    /// [`ExclusiveGuard::transaction`]: https://docs.rs/sqll/latest/sqll/struct.ExclusiveGuard.html#method.transaction
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sqll::{Connection, Error};
+    ///
+    /// let c = Connection::open_in_memory()?;
+    /// c.execute("CREATE TABLE users (name TEXT UNIQUE)")?;
+    ///
+    /// c.transaction(|c| {
+    ///     c.execute("INSERT INTO users VALUES ('Alice')")?;
+    ///
+    ///     // The inner failure only undoes what the savepoint did.
+    ///     let result = c.savepoint(|c| {
+    ///         c.execute("INSERT INTO users VALUES ('Bob')")?;
+    ///         c.execute("INSERT INTO users VALUES ('Alice')")
+    ///     });
+    ///
+    ///     assert!(result.is_err());
+    ///
+    ///     c.savepoint(|c| c.execute("INSERT INTO users VALUES ('Charlie')"))?;
+    ///     Ok::<_, Error>(())
+    /// })?;
+    ///
+    /// let mut stmt = c.prepare("SELECT name FROM users ORDER BY name")?;
+    /// let names = stmt.iter::<String>().collect::<sqll::Result<Vec<_>>>()?;
+    /// assert_eq!(names, ["Alice", "Charlie"]);
+    /// # Ok::<_, sqll::Error>(())
+    /// ```
+    #[inline]
+    pub fn savepoint<T, E>(&self, f: impl FnOnce(&Connection) -> Result<T, E>) -> Result<T, E>
+    where
+        E: From<Error>,
+    {
+        crate::transaction::savepoint(self, || f(self))
     }
 
     /// Begin a transaction with the given [`TransactionBehavior`], returning a

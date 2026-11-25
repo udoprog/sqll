@@ -217,3 +217,74 @@ where
         }
     }
 }
+
+// The savepoints opened by `savepoint` all share one name. That is safe when
+// nesting: `RELEASE` and `ROLLBACK TO` act on the most recent savepoint of
+// that name, and the closures are strictly nested, so each one always
+// addresses its own.
+const SAVEPOINT: &str = "SAVEPOINT sqll_savepoint";
+const RELEASE: &str = "RELEASE sqll_savepoint";
+const ROLLBACK_TO: &str = "ROLLBACK TO sqll_savepoint";
+
+/// An open savepoint, rolled back to and released when dropped unless
+/// released first.
+struct Savepoint<'a> {
+    c: &'a Connection,
+    done: bool,
+}
+
+impl<'a> Savepoint<'a> {
+    fn begin(c: &'a Connection) -> Result<Self> {
+        c.execute(SAVEPOINT)?;
+        Ok(Self { c, done: false })
+    }
+
+    fn release(mut self) -> Result<()> {
+        self.done = true;
+
+        if let Err(error) = self.c.execute(RELEASE) {
+            // Outside of a transaction releasing the outermost savepoint
+            // commits, which can fail (such as on SQLITE_BUSY) and leave it
+            // open. Undo it so that the connection is never left inside of it.
+            self.abort();
+            return Err(error);
+        }
+
+        Ok(())
+    }
+
+    fn abort(&self) {
+        // If SQLite already rolled back the enclosing transaction these fail
+        // harmlessly.
+        _ = self.c.execute(ROLLBACK_TO);
+        _ = self.c.execute(RELEASE);
+    }
+}
+
+impl Drop for Savepoint<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            self.abort();
+        }
+    }
+}
+
+/// Run `f` inside of a savepoint on `c`, releasing it if it returns `Ok` and
+/// rolling back to it and releasing it if it returns `Err` or panics.
+pub(crate) fn savepoint<T, E>(c: &Connection, f: impl FnOnce() -> Result<T, E>) -> Result<T, E>
+where
+    E: From<crate::Error>,
+{
+    let sp = Savepoint::begin(c)?;
+
+    match f() {
+        Ok(value) => {
+            sp.release()?;
+            Ok(value)
+        }
+        Err(error) => {
+            drop(sp);
+            Err(error)
+        }
+    }
+}

@@ -199,6 +199,10 @@
 //! default for writers. [`ExclusiveGuard::transaction`] does the same for the write
 //! side of a [`Pool`].
 //!
+//! Transactions do not nest, so code running inside of one must not `BEGIN` its own.
+//! [`Connection::savepoint`] gives it a nested scope instead, rolled back on its own
+//! if it fails while the enclosing transaction carries on.
+//!
 //! ```
 //! use sqll::{Connection, Error};
 //!
@@ -340,6 +344,7 @@
 //! [`Connection::open`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.open
 //! [`Connection::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.open_c_str
 //! [`Connection::transaction`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.transaction
+//! [`Connection::savepoint`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.savepoint
 //! [`Connection::deserialize`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.deserialize
 //! [`Connection::serialize`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.serialize
 //! [`Error::get_ref`]: https://docs.rs/sqll/latest/sqll/struct.Error.html#method.get_ref

@@ -1315,6 +1315,13 @@ where
     /// or [`ExclusiveGuard::split`], and run its statements in a transaction
     /// through [`ExclusiveGuard::transaction`].
     ///
+    /// `write` does not start a transaction by itself. When `f` runs its
+    /// statements through [`ExclusiveGuard::transaction`], everything inside of
+    /// that closure is one transaction, so code called from it must not start
+    /// its own with [`Connection::transaction`] or `BEGIN`, since transactions
+    /// do not nest. Use [`Connection::savepoint`] there for a nested scope
+    /// which rolls back on its own.
+    ///
     /// The errors, panics and cancellation are as for [`read`].
     ///
     /// [`exclusive`]: Self::exclusive
@@ -1867,6 +1874,13 @@ impl<R, W> ExclusiveGuard<R, W> {
     /// returned. Use [`transaction_with`] to pick another
     /// [`TransactionBehavior`].
     ///
+    /// The whole of `f` runs as this one transaction. Transactions do not
+    /// nest, so code inside of `f` must not start its own, neither through
+    /// [`Connection::transaction`] nor with `BEGIN`, since that fails. Code
+    /// which needs a scope of its own that rolls back on error, such as a
+    /// method written to run as its own transaction, can use
+    /// [`Connection::savepoint`] instead.
+    ///
     /// [`Immediate`]: crate::TransactionBehavior::Immediate
     /// [`TransactionBehavior`]: crate::TransactionBehavior
     /// [`transaction_with`]: Self::transaction_with
@@ -1942,7 +1956,9 @@ impl<R, W> ExclusiveGuard<R, W> {
     /// Run `f` with the write statements and their connection inside of a
     /// transaction with the given [`TransactionBehavior`].
     ///
-    /// This is the same as [`transaction`] apart from the behavior.
+    /// This is the same as [`transaction`] apart from the behavior. As there,
+    /// the whole of `f` runs as this one transaction, so code inside of it must
+    /// not start its own; use [`Connection::savepoint`] for a nested scope.
     ///
     /// [`transaction`]: Self::transaction
     /// [`TransactionBehavior`]: crate::TransactionBehavior
