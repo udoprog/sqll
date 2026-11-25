@@ -1510,6 +1510,90 @@ impl<R, W> SharedGuard<R, W> {
         let pooled = unsafe { self.read.as_mut() };
         (&mut pooled.statements, &pooled.connection)
     }
+
+    /// The index of the read connection this guard holds.
+    ///
+    /// Each read connection in the pool has a fixed index in `0..n`, where `n`
+    /// is the read concurrency the pool was built with. The index stays the
+    /// same for the connection for the lifetime of the pool, so two guards with
+    /// the same index from the same pool held the same connection. To tell
+    /// pools apart, compare the `Arc<Pool>` they were taken from with
+    /// [`Arc::ptr_eq`].
+    ///
+    /// This matters for values SQLite only reports per connection, such as
+    /// [`PRAGMA data_version`]: two readings can only be compared if they came
+    /// from the same connection. Since a guard is handed whichever read
+    /// connection is free, keep the last reading per index.
+    ///
+    /// An [`ExclusiveGuard`] always holds the pool's single write connection,
+    /// so it needs no index.
+    ///
+    /// [`PRAGMA data_version`]: https://sqlite.org/pragma.html#pragma_data_version
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use sqll::{OpenOptions, PoolBuilder, SendStatement, Statements};
+    ///
+    /// #[derive(Statements)]
+    /// #[sql(read_only)]
+    /// struct Read {
+    ///     #[sql = "PRAGMA data_version"]
+    ///     data_version: SendStatement,
+    /// }
+    ///
+    /// #[derive(Statements)]
+    /// struct Write {
+    ///     #[sql = "INSERT INTO users (name) VALUES (?)"]
+    ///     insert: SendStatement,
+    /// }
+    ///
+    /// # let dir = tempfile::tempdir()?;
+    /// # let path = dir.path().join("example.db");
+    /// let mut options = OpenOptions::new();
+    /// options.create();
+    ///
+    /// let pool = PoolBuilder::new(options, 4)
+    ///     .with_write_setup(|c| c.execute("CREATE TABLE users (name TEXT)"))
+    ///     .open::<Read, Write>(&path)?;
+    ///
+    /// let pool = Arc::new(pool);
+    ///
+    /// # tokio::runtime::Runtime::new()?.block_on(async move {
+    /// // The last `data_version` seen on each read connection.
+    /// let mut seen = vec![None; 4];
+    ///
+    /// // Reports whether the database changed since the connection held by
+    /// // `guard` last looked.
+    /// let mut changed = |guard: &mut sqll::SharedGuard<Read, Write>| {
+    ///     let version = guard.data_version.next::<i64>()?;
+    ///     guard.data_version.reset()?;
+    ///     let previous = std::mem::replace(&mut seen[guard.index()], version);
+    ///     Ok::<_, sqll::Error>(previous.is_some() && previous != version)
+    /// };
+    ///
+    /// let mut guard = pool.shared().await?;
+    /// assert!(!changed(&mut guard)?);
+    /// let index = guard.index();
+    /// drop(guard);
+    ///
+    /// pool.exclusive().await?.insert.execute("Alice")?;
+    ///
+    /// let mut guard = pool.shared().await?;
+    ///
+    /// if guard.index() == index {
+    ///     assert!(changed(&mut guard)?);
+    /// }
+    /// # Ok::<_, anyhow::Error>(())
+    /// # })?;
+    /// # Ok::<_, anyhow::Error>(())
+    /// ```
+    #[inline]
+    pub fn index(&self) -> usize {
+        self.index
+    }
 }
 
 impl<R, W> Deref for SharedGuard<R, W> {
@@ -1546,6 +1630,11 @@ impl<R, W> Drop for SharedGuard<R, W> {
 }
 
 /// An exclusive guard to the write connection of the pool.
+///
+/// The pool has a single write connection, so every exclusive guard from the
+/// same pool holds the same connection. Per-connection values such as `PRAGMA
+/// data_version` can therefore always be compared between exclusive guards.
+/// See [`SharedGuard::index`] for the read connections.
 ///
 /// See [`Pool::exclusive`] and [`Pool::exclusive_all`] for more details.
 pub struct ExclusiveGuard<R, W> {
