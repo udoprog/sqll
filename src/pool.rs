@@ -675,6 +675,90 @@ impl fmt::Display for ErrorKind {
 /// give access to [`Connection::changes`] and [`Connection::last_insert_rowid`]
 /// after a write.
 ///
+/// ## Per-call context
+///
+/// A [`Statements`] collection only holds prepared statements, but a query
+/// often needs context from its caller beside it, such as who made a change.
+/// Rather than storing that context on the connection, which is shared by every
+/// caller the pool hands it to and would leak into the next one unless it is
+/// reset each time, build a small struct for each call from [`split`] (or
+/// [`SharedGuard::split`] for reads) and the caller's context. It borrows the
+/// guard for as long as the call lasts, so nothing is shared and nothing
+/// outlives the call:
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use sqll::{Connection, OpenOptions, PoolBuilder, SendStatement, Statements};
+///
+/// #[derive(Statements)]
+/// #[sql(read_only)]
+/// struct Read {
+///     #[sql = "SELECT actor FROM audit ORDER BY user"]
+///     audit: SendStatement,
+/// }
+///
+/// #[derive(Statements)]
+/// struct Write {
+///     #[sql = "INSERT INTO users (name) VALUES (?)"]
+///     insert_user: SendStatement,
+///     #[sql = "INSERT INTO audit (user, actor) VALUES (?, ?)"]
+///     insert_audit: SendStatement,
+/// }
+///
+/// /// The write statements and connection of one guard, together with the
+/// /// actor making this one call.
+/// struct Writer<'a> {
+///     stmts: &'a mut Write,
+///     c: &'a Connection,
+///     actor: &'a str,
+/// }
+///
+/// impl Writer<'_> {
+///     fn insert_user(&mut self, name: &str) -> sqll::Result<()> {
+///         self.stmts.insert_user.execute(name)?;
+///         self.stmts.insert_user.reset()?;
+///         let user = self.c.last_insert_rowid();
+///         self.stmts.insert_audit.execute((user, self.actor))?;
+///         self.stmts.insert_audit.reset()?;
+///         Ok(())
+///     }
+/// }
+///
+/// # let dir = tempfile::tempdir()?;
+/// # let path = dir.path().join("example.db");
+/// let mut options = OpenOptions::new();
+/// options.create();
+///
+/// let pool = PoolBuilder::new(options, 4)
+///     .with_write_setup(|c| {
+///         c.execute(r#"
+///             CREATE TABLE users (name TEXT);
+///             CREATE TABLE audit (user INTEGER, actor TEXT);
+///         "#)
+///     })
+///     .open::<Read, Write>(&path)?;
+///
+/// let pool = Arc::new(pool);
+///
+/// # tokio::runtime::Runtime::new()?.block_on(async move {
+/// for (actor, name) in [("admin", "Alice"), ("signup", "Bob")] {
+///     let mut guard = pool.exclusive().await?;
+///     let (stmts, c) = guard.split();
+///     let mut writer = Writer { stmts, c, actor };
+///     writer.insert_user(name)?;
+/// }
+///
+/// let mut guard = pool.shared().await?;
+/// guard.audit.bind(())?;
+/// let actors = guard.audit.iter::<String>().collect::<Result<Vec<_>, _>>()?;
+/// assert_eq!(actors, ["admin", "signup"]);
+/// # Ok::<_, anyhow::Error>(())
+/// # })?;
+/// # Ok::<_, anyhow::Error>(())
+/// ```
+///
+/// [`split`]: ExclusiveGuard::split
 /// [`Arc`]: alloc::sync::Arc
 /// [`examples/pool.rs`]: https://github.com/udoprog/sqll/blob/main/examples/pool.rs
 /// [`tokio::task::spawn_blocking`]: https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html
