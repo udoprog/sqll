@@ -560,22 +560,67 @@ impl fmt::Display for ErrorKind {
 /// Connections are represented by the custom types `R` and `W`, where `R` is a
 /// read-only connection and `W` is a write connection.
 ///
-/// The pool hands out two kinds of guards, each through its own lane:
+/// The pool hands out its connections through two lanes, each guarded by its
+/// own lock:
 ///
-/// * [`shared`] lends out one of the `read_concurrency` read-only connections.
-///   Up to `read_concurrency` shared guards can be held at once.
-/// * [`exclusive`] lends out the single write connection. Only one exclusive
-///   guard can be held at a time, but it does not wait for or block shared
-///   guards: a writer runs alongside the readers.
+/// * The read lane holds the `read_concurrency` read-only connections.
+///   [`shared`] takes one of them, so up to `read_concurrency` [`SharedGuard`]s
+///   can be held at once.
+/// * The write lane holds the single write connection. [`exclusive`] takes it,
+///   so only one [`ExclusiveGuard`] can be held at a time and writes are
+///   serialized. It locks the write lane only: it neither waits for nor blocks
+///   shared guards, so a writer runs alongside the readers.
+///
+/// [`exclusive_all`] locks both lanes: it takes the write connection like
+/// [`exclusive`], then waits until every shared guard has been dropped and
+/// keeps new ones out until its guard is dropped.
+///
+/// # Choosing between `exclusive` and `exclusive_all`
 ///
 /// Readers proceeding during a write is what SQLite's [WAL] journal mode is
 /// for, and it is the mode a pool should be used with (see
 /// [`OpenOptions::journal_mode`]). Each reader then sees the database as of
-/// the start of its read transaction until the writer commits. Under a rollback
-/// journal, SQLite instead makes a writer that commits while readers hold
-/// their locks (or readers that start while the writer commits) fail with
-/// `SQLITE_BUSY`, or wait if a [`busy_timeout`] is set. Use [`exclusive_all`]
-/// to keep every reader out for the duration of a write instead.
+/// the start of its read transaction until the writer commits. In WAL mode,
+/// [`exclusive`] (or [`write`], which uses it) is the right lock for ordinary
+/// writes: readers keep running for the whole write, including code that
+/// keeps reading while it waits for its turn to write.
+///
+/// Use [`exclusive_all`] only when a write genuinely must not overlap with any
+/// reader:
+///
+/// * The database is not in WAL mode. Under a rollback journal, SQLite makes a
+///   writer that commits while readers hold their locks (or readers that start
+///   while the writer commits) fail with `SQLITE_BUSY`, or wait if a
+///   [`busy_timeout`] is set.
+/// * The operation needs the database to itself or changes what the readers
+///   depend on, such as `VACUUM`, a schema change or a migration the readers
+///   should not observe half-way.
+///
+/// It is not a stronger form of [`exclusive`] to reach for by default: it stops
+/// every reader for as long as the write lasts, and it can deadlock as
+/// described below.
+///
+/// # Deadlocks
+///
+/// <div class="warning">
+///
+/// Never hold a [`SharedGuard`] of a pool while awaiting [`exclusive_all`] on
+/// the same pool. [`exclusive_all`] waits for every shared guard to be dropped,
+/// including the one the waiting task holds, so it never completes.
+///
+/// </div>
+///
+/// The same holds when the shared guard is held further up the call stack, or
+/// by a task that in turn waits for the one calling [`exclusive_all`]. Since
+/// each lane is fair, a pending
+/// [`exclusive_all`] also queues every later [`shared`] call behind it, so a
+/// task that holds a shared guard and awaits a second one can deadlock against
+/// an [`exclusive_all`] waiting in another task. Holding a shared guard while
+/// awaiting [`exclusive`] is fine, since it does not touch the read lane.
+///
+/// Holding an [`ExclusiveGuard`] while awaiting [`exclusive`] or
+/// [`exclusive_all`] deadlocks as well, since there is only one write
+/// connection.
 ///
 /// Note that each lane is fair, so if there are multiple tasks waiting for a
 /// guard, they will be granted in the order they were requested meaning calls
@@ -958,14 +1003,19 @@ where
     /// used alongside it. The write connection is the only one which can modify
     /// the database.
     ///
-    /// This relies on the database being in [WAL] mode for readers to proceed
-    /// during a write. See the [type-level documentation][Pool] for what
-    /// happens otherwise, and use [`exclusive_all`] to also keep every reader
-    /// out.
+    /// This locks the write lane only, and is the lock to use for ordinary
+    /// writes to a database in [WAL] mode, where readers proceed during a
+    /// write. Holding a [`SharedGuard`] while awaiting it is fine. Holding an
+    /// [`ExclusiveGuard`] of the same pool while awaiting it deadlocks.
+    ///
+    /// Use [`exclusive_all`] instead if the database is not in WAL mode or the
+    /// write must not overlap with any reader. See [choosing between
+    /// `exclusive` and `exclusive_all`][choosing] for details.
     ///
     /// [`shared`]: Self::shared
     /// [`exclusive_all`]: Self::exclusive_all
     /// [WAL]: https://sqlite.org/wal.html
+    /// [choosing]: Pool#choosing-between-exclusive-and-exclusive_all
     ///
     /// # Examples
     ///
@@ -1040,18 +1090,33 @@ where
     /// Acquire the write connection of the pool while keeping every reader
     /// out.
     ///
-    /// This is like [`exclusive`], but also waits for every [`shared`] guard to
-    /// be dropped, and blocks new ones until the returned guard is dropped.
-    /// It is for databases not in [WAL] mode, where a write conflicts with
-    /// concurrent readers, or for anything else that needs the database to
-    /// itself, such as `VACUUM`.
+    /// This locks both lanes. It first takes the write connection as
+    /// [`exclusive`] does, then waits for every [`shared`] guard to be dropped,
+    /// and blocks new ones until the returned guard is dropped. While it is
+    /// waiting for the readers to drain, later [`shared`] calls queue behind
+    /// it.
     ///
-    /// Holding a [`SharedGuard`] of the same pool while waiting for this
-    /// deadlocks, since it waits for that guard to be dropped.
+    /// It is for databases not in [WAL] mode, where a write conflicts with
+    /// concurrent readers, and for operations that need the database to
+    /// themselves or must not be observed by readers half-way, such as
+    /// `VACUUM` or a schema change. For ordinary writes in WAL mode use
+    /// [`exclusive`], which lets readers keep running. See [choosing between
+    /// `exclusive` and `exclusive_all`][choosing] for details.
+    ///
+    /// <div class="warning">
+    ///
+    /// Holding a [`SharedGuard`] of the same pool while awaiting this
+    /// deadlocks, since it waits for that guard to be dropped. So does holding
+    /// an [`ExclusiveGuard`] of the same pool. Drop every guard before calling
+    /// it, and see [deadlocks] for the less direct cases.
+    ///
+    /// </div>
     ///
     /// [`exclusive`]: Self::exclusive
     /// [`shared`]: Self::shared
     /// [WAL]: https://sqlite.org/wal.html
+    /// [choosing]: Pool#choosing-between-exclusive-and-exclusive_all
+    /// [deadlocks]: Pool#deadlocks
     ///
     /// # Examples
     ///
