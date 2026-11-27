@@ -34,6 +34,7 @@ unsafe extern "C" {
     pub fn sqlite3_threadsafe() -> ::core::ffi::c_int;
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct sqlite3 {
     _unused: [u8; 0],
 }
@@ -99,6 +100,7 @@ unsafe extern "C" {
     pub fn sqlite3_errstr(arg1: ::core::ffi::c_int) -> *const ::core::ffi::c_char;
 }
 #[repr(C)]
+#[derive(Debug)]
 pub struct sqlite3_stmt {
     _unused: [u8; 0],
 }
