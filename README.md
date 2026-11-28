@@ -102,7 +102,7 @@ while let Some(person) = results.next::<Person<'_>>()? {
 
 #### The [`Bind`] trait.
 
-The [`Bind`] trait can be used to conveniently [`bind`] parameters to
+The [`Bind`] trait can be used to conveniently [`bind`][Statement::bind] parameters to
 prepared statements, and it can conveniently be implemented for structs
 using the [`Bind` derive].
 
@@ -333,7 +333,6 @@ have been copied under the MIT license.
 [`Bind` derive]: https://docs.rs/sqll/latest/sqll/derive.Bind.html
 [`BindValue`]: https://docs.rs/sqll/latest/sqll/trait.BindValue.html
 [`BindValue` derive]: https://docs.rs/sqll/latest/sqll/derive.BindValue.html
-[`bind`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
 [`Bind`]: https://docs.rs/sqll/latest/sqll/trait.Bind.html
 [`Code`]: https://docs.rs/sqll/latest/sqll/struct.Code.html
 [`Connection`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#thread-safety
@@ -381,7 +380,7 @@ have been copied under the MIT license.
 [`PrepareWith::persistent`]: https://docs.rs/sqll/latest/sqll/struct.PrepareWith.html#method.persistent
 [`Row` derive]: https://docs.rs/sqll/latest/sqll/derive.Row.html
 [`Row`]: https://docs.rs/sqll/latest/sqll/trait.Row.html
-[`Schema`]: https://docs.rs/sqll/latest/sqll/struct.Schema.html
+[`Schema`]: https://docs.rs/sqll/latest/sqll/schema/struct.Schema.html
 [`sqlite` crate]: https://github.com/stainless-steel/sqlite
 [`sqll-sys`]: https://crates.io/crates/sqll-sys
 [`Statement::into_send`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.into_send
@@ -389,9 +388,10 @@ have been copied under the MIT license.
 [`TransactionBehavior`]: https://docs.rs/sqll/latest/sqll/enum.TransactionBehavior.html
 [`tokio_async` example]: https://github.com/udoprog/sqll/blob/main/examples/tokio_async.rs
 [`tokio::task::spawn_blocking`]: https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html
-[`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
+[`TypedStatement`]: https://docs.rs/sqll/latest/sqll/typed/struct.TypedStatement.html
 [`typed`]: https://docs.rs/sqll/latest/sqll/typed/index.html
 [binding query parameters]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
 [calling `execute`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.execute
 [reading rows]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.next
 [SQLite]: https://www.sqlite.org
+[Statement::bind]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind

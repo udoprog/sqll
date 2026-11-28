@@ -101,7 +101,7 @@
 //!
 //! #### The [`Bind`] trait.
 //!
-//! The [`Bind`] trait can be used to conveniently [`bind`] parameters to
+//! The [`Bind`] trait can be used to conveniently [`bind`](Statement::bind) parameters to
 //! prepared statements, and it can conveniently be implemented for structs
 //! using the [`Bind` derive].
 //!
@@ -333,70 +333,69 @@
 //! have been copied under the MIT license.
 //!
 //! [`axum`]: https://docs.rs/axum
-//! [`Bind` derive]: https://docs.rs/sqll/latest/sqll/derive.Bind.html
-//! [`BindValue`]: https://docs.rs/sqll/latest/sqll/trait.BindValue.html
-//! [`BindValue` derive]: https://docs.rs/sqll/latest/sqll/derive.BindValue.html
-//! [`bind`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
-//! [`Bind`]: https://docs.rs/sqll/latest/sqll/trait.Bind.html
-//! [`Code`]: https://docs.rs/sqll/latest/sqll/struct.Code.html
-//! [`Connection`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#thread-safety
-//! [`Connection::busy_handler`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.busy_handler
-//! [`Connection::open`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.open
-//! [`Connection::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.open_c_str
-//! [`Connection::transaction`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.transaction
-//! [`Connection::savepoint`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.savepoint
-//! [`Connection::deserialize`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.deserialize
-//! [`Connection::serialize`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.serialize
-//! [`Error::get_ref`]: https://docs.rs/sqll/latest/sqll/struct.Error.html#method.get_ref
-//! [`ExclusiveGuard::transaction`]: https://docs.rs/sqll/latest/sqll/struct.ExclusiveGuard.html#method.transaction
+//! [`Bind` derive]: derive@Bind
+//! [`BindValue`]: trait@BindValue
+//! [`BindValue` derive]: derive@BindValue
+//! [`Bind`]: trait@Bind
+//! [`Code`]: Code
+//! [`Connection`]: Connection#thread-safety
+//! [`Connection::busy_handler`]: Connection::busy_handler
+//! [`Connection::open`]: Connection::open
+//! [`Connection::open_c_str`]: Connection::open_c_str
+//! [`Connection::transaction`]: Connection::transaction
+//! [`Connection::savepoint`]: Connection::savepoint
+//! [`Connection::deserialize`]: Connection::deserialize
+//! [`Connection::serialize`]: Connection::serialize
+//! [`Error::get_ref`]: Error::get_ref
+//! [`ExclusiveGuard::transaction`]: ExclusiveGuard::transaction
 //! [`examples/axum.rs`]: https://github.com/udoprog/sqll/blob/main/examples/axum.rs
 //! [`examples/persons.rs`]: https://github.com/udoprog/sqll/blob/main/examples/persons.rs
 //! [`examples/pool.rs`]: https://github.com/udoprog/sqll/blob/main/examples/pool.rs
 //! [`examples/tokio_async.rs`]: https://github.com/udoprog/sqll/blob/main/examples/tokio_async.rs
-//! [`execute`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.execute
-//! [`FromColumn`]: https://docs.rs/sqll/latest/sqll/trait.FromColumn.html
-//! [`FromColumn` derive]: https://docs.rs/sqll/latest/sqll/derive.FromColumn.html
-//! [`JournalMode`]: https://docs.rs/sqll/latest/sqll/enum.JournalMode.html
-//! [`Migrations`]: https://docs.rs/sqll/latest/sqll/struct.Migrations.html
-//! [`next`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.next
-//! [`OpenOptions::no_mutex`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.no_mutex
-//! [`OpenOptions::no_mutex_unchecked`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.no_mutex_unchecked
-//! [`OpenOptions::open`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.open
-//! [`OpenOptions::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.open_c_str
-//! [`OwnedBytes`]: https://docs.rs/sqll/latest/sqll/struct.OwnedBytes.html
-//! [`OwnedValue`]: https://docs.rs/sqll/latest/sqll/enum.OwnedValue.html
+//! [`execute`]: Connection::execute
+//! [`FromColumn`]: trait@FromColumn
+//! [`FromColumn` derive]: derive@FromColumn
+//! [`JournalMode`]: JournalMode
+//! [`Migrations`]: Migrations
+//! [`next`]: Statement::next
+//! [`OpenOptions::no_mutex`]: OpenOptions::no_mutex
+//! [`OpenOptions::no_mutex_unchecked`]: OpenOptions::no_mutex_unchecked
+//! [`OpenOptions::open`]: OpenOptions::open
+//! [`OpenOptions::open_c_str`]: OpenOptions::open_c_str
+//! [`OwnedBytes`]: OwnedBytes
+//! [`OwnedValue`]: OwnedValue
 //! [`Path`]: https://doc.rust-lang.org/std/path/struct.Path.html
-//! [`Pool`]: https://docs.rs/sqll/latest/sqll/struct.Pool.html
-//! [`Prepared`]: https://docs.rs/sqll/latest/sqll/struct.Prepared.html
-//! [`Prepared::open`]: https://docs.rs/sqll/latest/sqll/struct.Prepared.html#method.open
-//! [`Prepared::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.Prepared.html#method.open_c_str
-//! [`Pool::new`]: https://docs.rs/sqll/latest/sqll/struct.Pool.html#method.new
-//! [`Pool::new_c_str`]: https://docs.rs/sqll/latest/sqll/struct.Pool.html#method.new_c_str
-//! [`Pool::read`]: https://docs.rs/sqll/latest/sqll/struct.Pool.html#method.read
-//! [`Pool::write`]: https://docs.rs/sqll/latest/sqll/struct.Pool.html#method.write
-//! [`PoolBuilder::open`]: https://docs.rs/sqll/latest/sqll/struct.PoolBuilder.html#method.open
-//! [`PoolBuilder::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.PoolBuilder.html#method.open_c_str
-//! [`Statements` derive]: https://docs.rs/sqll/latest/sqll/derive.Statements.html
-//! [`Synchronous`]: https://docs.rs/sqll/latest/sqll/enum.Synchronous.html
+//! [`Pool`]: Pool
+//! [`Prepared`]: Prepared
+//! [`Prepared::open`]: Prepared::open
+//! [`Prepared::open_c_str`]: Prepared::open_c_str
+//! [`Pool::new`]: Pool::new
+//! [`Pool::new_c_str`]: Pool::new_c_str
+//! [`Pool::read`]: Pool::read
+//! [`Pool::write`]: Pool::write
+//! [`PoolBuilder::open`]: PoolBuilder::open
+//! [`PoolBuilder::open_c_str`]: PoolBuilder::open_c_str
+//! [`Statements` derive]: derive@Statements
+//! [`Synchronous`]: Synchronous
 //! [`tokio`]: https://docs.rs/tokio
-//! [`prepare_with`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare_with
-//! [`prepare`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare
-//! [`PrepareWith::persistent`]: https://docs.rs/sqll/latest/sqll/struct.PrepareWith.html#method.persistent
-//! [`Row` derive]: https://docs.rs/sqll/latest/sqll/derive.Row.html
-//! [`Row`]: https://docs.rs/sqll/latest/sqll/trait.Row.html
-//! [`Schema`]: https://docs.rs/sqll/latest/sqll/struct.Schema.html
+//! [`prepare_with`]: Connection::prepare_with
+//! [`prepare`]: Connection::prepare
+//! [`PrepareWith::persistent`]: PrepareWith::persistent
+//! [`Row` derive]: derive@Row
+//! [`Row`]: trait@Row
+//! [`Schema`]: Schema
 //! [`sqlite` crate]: https://github.com/stainless-steel/sqlite
 //! [`sqll-sys`]: https://crates.io/crates/sqll-sys
-//! [`Statement::into_send`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.into_send
-//! [`Statement`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html
-//! [`TransactionBehavior`]: https://docs.rs/sqll/latest/sqll/enum.TransactionBehavior.html
+//! [`Statement::into_send`]: Statement::into_send
+//! [`Statement`]: Statement
+//! [`TransactionBehavior`]: TransactionBehavior
 //! [`tokio_async` example]: https://github.com/udoprog/sqll/blob/main/examples/tokio_async.rs
 //! [`tokio::task::spawn_blocking`]: https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html
-//! [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
-//! [`typed`]: https://docs.rs/sqll/latest/sqll/typed/index.html
-//! [binding query parameters]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
-//! [calling `execute`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.execute
-//! [reading rows]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.next
+//! [`TypedStatement`]: TypedStatement
+//! [`typed`]: crate::typed
+//! [binding query parameters]: Statement::bind
+//! [calling `execute`]: Connection::execute
+//! [reading rows]: Statement::next
 //! [SQLite]: https://www.sqlite.org
 
 #![no_std]
