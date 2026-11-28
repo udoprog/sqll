@@ -381,7 +381,7 @@ have been copied under the MIT license.
 [`PrepareWith::persistent`]: https://docs.rs/sqll/latest/sqll/struct.PrepareWith.html#method.persistent
 [`Row` derive]: https://docs.rs/sqll/latest/sqll/derive.Row.html
 [`Row`]: https://docs.rs/sqll/latest/sqll/trait.Row.html
-[`Schema`]: https://docs.rs/sqll/latest/sqll/schema/struct.Schema.html
+[`Schema`]: https://docs.rs/sqll/latest/sqll/struct.Schema.html
 [`sqlite` crate]: https://github.com/stainless-steel/sqlite
 [`sqll-sys`]: https://crates.io/crates/sqll-sys
 [`Statement::into_send`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.into_send
@@ -389,7 +389,7 @@ have been copied under the MIT license.
 [`TransactionBehavior`]: https://docs.rs/sqll/latest/sqll/enum.TransactionBehavior.html
 [`tokio_async` example]: https://github.com/udoprog/sqll/blob/main/examples/tokio_async.rs
 [`tokio::task::spawn_blocking`]: https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html
-[`TypedStatement`]: https://docs.rs/sqll/latest/sqll/typed/struct.TypedStatement.html
+[`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 [`typed`]: https://docs.rs/sqll/latest/sqll/typed/index.html
 [binding query parameters]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
 [calling `execute`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.execute
