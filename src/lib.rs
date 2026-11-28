@@ -323,7 +323,7 @@
 //! implements those traits can depend on sqll with `default-features = false`
 //! and leave how sqlite is linked and threaded to the final binary.
 //!
-//! [^sqll-sys]: This is a forwarded sqll-sys option, see <https://docs.rs/sqll-sys>.
+//! [^sqll-sys]: This is a forwarded sqll-sys option, see [`sqll_sys`].
 //!
 //! <br>
 //!
@@ -364,7 +364,7 @@
 //! [`OpenOptions::open_c_str`]: OpenOptions::open_c_str
 //! [`OwnedBytes`]: OwnedBytes
 //! [`OwnedValue`]: OwnedValue
-//! [`Path`]: https://doc.rust-lang.org/std/path/struct.Path.html
+//! [`Path`]: std::path::Path
 //! [`Pool`]: Pool
 //! [`Prepared`]: Prepared
 //! [`Prepared::open`]: Prepared::open
@@ -377,7 +377,7 @@
 //! [`PoolBuilder::open_c_str`]: PoolBuilder::open_c_str
 //! [`Statements` derive]: derive@Statements
 //! [`Synchronous`]: Synchronous
-//! [`tokio`]: https://docs.rs/tokio
+//! [`tokio`]: tokio
 //! [`prepare_with`]: Connection::prepare_with
 //! [`prepare`]: Connection::prepare
 //! [`PrepareWith::persistent`]: PrepareWith::persistent
@@ -390,7 +390,7 @@
 //! [`Statement`]: Statement
 //! [`TransactionBehavior`]: TransactionBehavior
 //! [`tokio_async` example]: https://github.com/udoprog/sqll/blob/main/examples/tokio_async.rs
-//! [`tokio::task::spawn_blocking`]: https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html
+//! [`tokio::task::spawn_blocking`]: tokio::task::spawn_blocking
 //! [`TypedStatement`]: TypedStatement
 //! [`typed`]: crate::typed
 //! [binding query parameters]: Statement::bind

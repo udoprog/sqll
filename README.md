@@ -320,7 +320,7 @@ The rest of the crate needs no feature of its own, including
 implements those traits can depend on sqll with `default-features = false`
 and leave how sqlite is linked and threaded to the final binary.
 
-[^sqll-sys]: This is a forwarded sqll-sys option, see <https://docs.rs/sqll-sys>.
+[^sqll-sys]: This is a forwarded sqll-sys option, see [`sqll_sys`].
 
 <br>
 
@@ -372,9 +372,10 @@ have been copied under the MIT license.
 [`Pool::write`]: https://docs.rs/sqll/latest/sqll/struct.Pool.html#method.write
 [`PoolBuilder::open`]: https://docs.rs/sqll/latest/sqll/struct.PoolBuilder.html#method.open
 [`PoolBuilder::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.PoolBuilder.html#method.open_c_str
+[`sqll_sys`]: https://docs.rs/sqll-sys/latest/sqll_sys/index.html
 [`Statements` derive]: https://docs.rs/sqll/latest/sqll/derive.Statements.html
 [`Synchronous`]: https://docs.rs/sqll/latest/sqll/enum.Synchronous.html
-[`tokio`]: https://docs.rs/tokio
+[`tokio`]: https://docs.rs/tokio/latest/tokio/index.html
 [`prepare_with`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare_with
 [`prepare`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare
 [`PrepareWith::persistent`]: https://docs.rs/sqll/latest/sqll/struct.PrepareWith.html#method.persistent
