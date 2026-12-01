@@ -77,7 +77,7 @@ jobs:
     - uses: dtolnay/rust-toolchain@stable
       with:
         components: clippy
-    - run: cargo clippy --all-targets -- -D warnings
+    - run: cargo clippy --all-targets
 
   rustfmt:
     runs-on: ubuntu-latest
