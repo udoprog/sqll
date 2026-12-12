@@ -1,2 +1,2 @@
 [[version_group]]
-crates = ["sqll", "sqll-sys"]
+crates = ["sqll", "sqll-sys", "sqll-macros"]
