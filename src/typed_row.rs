@@ -8,6 +8,8 @@ use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::vec::Vec;
 
+#[cfg(feature = "alloc")]
+use crate::OwnedValue;
 use crate::ty::{self, NotNull};
 use crate::utils::repeat;
 use crate::{
@@ -65,7 +67,8 @@ use crate::{
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't be used to declare a row",
     note = "columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`",
-    note = "structs which borrow are declared with the marker from `#[sql(marker = ..)]`"
+    note = "structs which borrow are declared with the marker from `#[sql(marker = ..)]`",
+    note = "types which implement `FromColumn` by hand have to be wrapped in a struct which derives it"
 )]
 pub trait TypedRow {
     /// The type of a row which is valid for `'stmt`.
@@ -160,6 +163,25 @@ pub trait TypedColumn {
 ///
 /// This is only ever used as a type, it has no values.
 ///
+/// # Examples
+///
+/// ```
+/// use sqll::{Connection, Ref, Statements, TypedStatement};
+///
+/// #[derive(Statements)]
+/// struct Read {
+///     #[sql = "SELECT ?1, upper(?1), NULL"]
+///     upper: TypedStatement<Ref<str>, (Ref<str>, Ref<str>, Option<Ref<str>>)>,
+/// }
+///
+/// let mut c = Connection::open_in_memory()?;
+/// let mut read = Read::build(&mut c)?;
+///
+/// let mut stmt = read.upper.bind("alice")?;
+/// assert_eq!(stmt.next_row()?, Some(("alice", "ALICE", None)));
+/// # Ok::<_, Box<dyn core::error::Error>>(())
+/// ```
+///
 /// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 pub struct Ref<T>
 where
@@ -239,6 +261,8 @@ implement_owned! {
     Box<str>,
     #[cfg(feature = "alloc")]
     Box<[u8]>,
+    #[cfg(feature = "alloc")]
+    OwnedValue,
 }
 
 impl<T> TypedRow for T

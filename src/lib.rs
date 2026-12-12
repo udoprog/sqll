@@ -416,6 +416,9 @@ extern crate alloc;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "pool")]
+#[doc(hidden)]
+pub mod __private;
 mod bind;
 mod bind_value;
 mod bytes;
