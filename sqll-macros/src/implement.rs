@@ -378,7 +378,7 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
 
     let mut index = 0;
 
-    for field in data.fields.iter() {
+    for (position, field) in data.fields.iter().enumerate() {
         let mut name = Name::None;
 
         for attr in &field.attrs {
@@ -458,7 +458,8 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
 
         let member = match &field.ident {
             Some(ident) => Member::Named(ident.clone()),
-            None => Member::Unnamed(Index::from(index)),
+            // NB: `index` is the column or parameter, which can be overridden.
+            None => Member::Unnamed(Index::from(position)),
         };
 
         let access = match name {
