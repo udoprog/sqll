@@ -25,6 +25,9 @@ use crate::{Column, Error, FromColumn, Statement};
 /// Tuples of up to 32 elements implement [`Row`]. For wider rows, use the
 /// [`Row` derive] on a struct instead, which has no such limit.
 ///
+/// To use a hand-written implementation in a `TypedStatement`, also implement
+/// [`TypedRow`](crate::TypedRow).
+///
 /// # Examples
 ///
 /// The simplest implementation for [`Row`] is provided by tuples.

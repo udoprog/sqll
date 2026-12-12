@@ -311,8 +311,9 @@ Each item which needs a feature is marked with it in the documentation.
   `sync` and `rt` features of [`tokio`]. Enabled by default.
 * `typed` - Enable [`TypedStatement`] and the [`typed`] module, wrappers
   around statements which encode their bind parameter and column counts in
-  the type system and reset themselves between uses. Used by the
-  [`Statements` derive]. Enabled by default.
+  the type system and reset themselves between uses. Rows can borrow from
+  the statement by declaring columns as [`Ref`]. Used by the [`Statements`
+  derive]. Enabled by default.
 
 The rest of the crate needs no feature of its own, including
 [`Connection::transaction`], [`JournalMode`] and [`Synchronous`], and the
@@ -379,6 +380,7 @@ have been copied under the MIT license.
 [`prepare_with`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare_with
 [`prepare`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare
 [`PrepareWith::persistent`]: https://docs.rs/sqll/latest/sqll/struct.PrepareWith.html#method.persistent
+[`Ref`]: https://docs.rs/sqll/latest/sqll/struct.Ref.html
 [`Row` derive]: https://docs.rs/sqll/latest/sqll/derive.Row.html
 [`Row`]: https://docs.rs/sqll/latest/sqll/trait.Row.html
 [`Schema`]: https://docs.rs/sqll/latest/sqll/struct.Schema.html

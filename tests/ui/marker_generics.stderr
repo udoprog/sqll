@@ -1,0 +1,17 @@
+error: `marker` is only supported on structs with exactly one lifetime and no other generics
+ --> tests/ui/marker_generics.rs:4:16
+  |
+4 | #[sql(marker = OwnedRow)]
+  |                ^^^^^^^^
+
+error: `marker` is only supported on structs with exactly one lifetime and no other generics
+  --> tests/ui/marker_generics.rs:10:16
+   |
+10 | #[sql(marker = GenericRow)]
+   |                ^^^^^^^^^^
+
+error: `marker` is only supported on structs with exactly one lifetime and no other generics
+  --> tests/ui/marker_generics.rs:20:25
+   |
+20 | #[sql(integer, marker = LevelColumn)]
+   |                         ^^^^^^^^^^^

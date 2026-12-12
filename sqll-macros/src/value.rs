@@ -16,6 +16,8 @@ use syn::{
     Generics, Ident, Lifetime, LifetimeParam, Lit, LitStr, Member, Path, Type, UnOp, Variant,
 };
 
+use crate::marker;
+
 #[derive(Clone, Copy)]
 pub(super) enum What {
     FromColumn,
@@ -111,6 +113,7 @@ fn separated(ident: &str, sep: char) -> String {
 
 struct Attrs {
     crate_path: Path,
+    marker: Option<Ident>,
     mode: Option<(Mode, Span)>,
     rename_all: Option<(RenameAll, Span)>,
     transparent: Option<Span>,
@@ -127,6 +130,7 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
 
     let mut attrs = Attrs {
         crate_path: syn::parse_quote!(::sqll),
+        marker: None,
         mode: None,
         rename_all: None,
         transparent: None,
@@ -140,6 +144,11 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("crate") {
                 attrs.crate_path = meta.value()?.parse()?;
+                return Ok(());
+            }
+
+            if meta.path.is_ident("marker") {
+                attrs.marker = Some(meta.value()?.parse()?);
                 return Ok(());
             }
 
@@ -176,7 +185,7 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
 
             Err(Error::new_spanned(
                 &meta.path,
-                "unsupported attribute, expected `crate`, `transparent`, `integer`, `text` or `rename_all`",
+                "unsupported attribute, expected `crate`, `marker`, `transparent`, `integer`, `text` or `rename_all`",
             ))
         });
 
@@ -188,7 +197,7 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
 
     let tokens = Tokens::new(&attrs.crate_path);
 
-    match &input.data {
+    let expanded = match &input.data {
         Data::Struct(data) => {
             if let Some((_, span)) = attrs.mode {
                 errors.push(Error::new(
@@ -221,6 +230,19 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
                     what.name()
                 ),
             ));
+            None
+        }
+    }?;
+
+    // The derives share attributes, so that both can be used on the same type.
+    let What::FromColumn = what else {
+        return Some(expanded);
+    };
+
+    match marker::typed_column(&input, attrs.marker.as_ref(), &attrs.crate_path) {
+        Ok(typed_column) => Some(quote!(#expanded #typed_column)),
+        Err(err) => {
+            errors.push(err);
             None
         }
     }

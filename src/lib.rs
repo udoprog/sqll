@@ -314,8 +314,9 @@
 //!   `sync` and `rt` features of [`tokio`]. Enabled by default.
 //! * `typed` - Enable [`TypedStatement`] and the [`typed`] module, wrappers
 //!   around statements which encode their bind parameter and column counts in
-//!   the type system and reset themselves between uses. Used by the
-//!   [`Statements` derive]. Enabled by default.
+//!   the type system and reset themselves between uses. Rows can borrow from
+//!   the statement by declaring columns as [`Ref`]. Used by the [`Statements`
+//!   derive]. Enabled by default.
 //!
 //! The rest of the crate needs no feature of its own, including
 //! [`Connection::transaction`], [`JournalMode`] and [`Synchronous`], and the
@@ -381,6 +382,7 @@
 //! [`prepare_with`]: Connection::prepare_with
 //! [`prepare`]: Connection::prepare
 //! [`PrepareWith::persistent`]: PrepareWith::persistent
+//! [`Ref`]: Ref
 //! [`Row` derive]: derive@Row
 //! [`Row`]: trait@Row
 //! [`Schema`]: Schema
@@ -451,6 +453,7 @@ pub mod ty;
 #[cfg(feature = "typed")]
 #[cfg_attr(docsrs, doc(cfg(feature = "typed")))]
 pub mod typed;
+mod typed_row;
 mod utils;
 mod value;
 mod value_type;
@@ -522,6 +525,8 @@ pub use self::statement::{Null, SendStatement, State, Statement};
 pub use self::text::Text;
 #[doc(inline)]
 pub use self::transaction::{Transaction, TransactionBehavior};
+#[doc(inline)]
+pub use self::typed_row::{Ref, TypedColumn, TypedRow};
 #[doc(inline)]
 pub use self::value::Value;
 #[doc(inline)]
@@ -759,6 +764,51 @@ pub use sqll_macros::Bind;
 ///
 /// <br>
 ///
+/// #### `#[sql(marker = ..)]`
+///
+/// Generates a marker type with the given name, which declares this row in a
+/// [`TypedStatement`]. This is needed for structs with a lifetime, since it
+/// can't be named in the declaration. Structs without one declare themselves.
+///
+/// The marker has the same visibility as the struct. The struct must have
+/// exactly one lifetime and no other generics.
+///
+/// ```
+/// use sqll::{Connection, Row, Statements, TypedStatement};
+///
+/// #[derive(Row)]
+/// #[sql(marker = PersonRow)]
+/// struct Person<'stmt> {
+///     name: &'stmt str,
+///     age: u32,
+/// }
+///
+/// #[derive(Statements)]
+/// struct Read {
+///     #[sql = "SELECT name, age FROM users ORDER BY age"]
+///     all_users: TypedStatement<(), PersonRow>,
+/// }
+///
+/// let mut c = Connection::open_in_memory()?;
+///
+/// c.execute(r#"
+///     CREATE TABLE users (name TEXT, age INTEGER);
+///
+///     INSERT INTO users VALUES ('Alice', 42);
+///     INSERT INTO users VALUES ('Bob', 72);
+/// "#)?;
+///
+/// let mut read = Read::build(&mut c)?;
+/// let mut all_users = read.all_users.query()?;
+///
+/// while let Some(person) = all_users.next_row()? {
+///     println!("{} is {} years old", person.name, person.age);
+/// }
+/// # Ok::<_, Box<dyn core::error::Error>>(())
+/// ```
+///
+/// <br>
+///
 /// ## Field attributes
 ///
 /// <br>
@@ -810,6 +860,7 @@ pub use sqll_macros::Bind;
 /// ```
 ///
 /// [`Row` trait]: crate::Row
+/// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 pub use sqll_macros::Row;
@@ -903,6 +954,39 @@ pub use sqll_macros::Row;
 /// #[sql(crate = ::my_sqll)]
 /// struct UserId(i64);
 /// ```
+///
+/// <br>
+///
+/// #### `#[sql(marker = ..)]`
+///
+/// Generates a marker type with the given name, which declares this column in a
+/// [`TypedStatement`]. This is needed for structs with a lifetime, since it
+/// can't be named in the declaration. Types without one declare themselves.
+///
+/// The marker has the same visibility as the struct. The struct must have
+/// exactly one lifetime and no other generics.
+///
+/// ```
+/// use sqll::{Connection, FromColumn, Statements, TypedStatement};
+///
+/// #[derive(Debug, PartialEq, FromColumn)]
+/// #[sql(marker = NameColumn)]
+/// struct Name<'stmt>(&'stmt str);
+///
+/// #[derive(Statements)]
+/// struct Read {
+///     #[sql = "SELECT 'Alice', NULL"]
+///     names: TypedStatement<(), (NameColumn, Option<NameColumn>)>,
+/// }
+///
+/// let mut c = Connection::open_in_memory()?;
+/// let mut read = Read::build(&mut c)?;
+///
+/// assert_eq!(read.names.query()?.next_row()?, Some((Name("Alice"), None)));
+/// # Ok::<_, Box<dyn core::error::Error>>(())
+/// ```
+///
+/// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 ///
 /// <br>
 ///

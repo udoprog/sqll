@@ -14,6 +14,8 @@ use syn::{
     LitCStr, LitInt, LitStr, Member, Path, PathArguments, PathSegment, Type,
 };
 
+use crate::marker;
+
 #[derive(Clone, Copy)]
 pub(super) enum What {
     Bind,
@@ -136,6 +138,7 @@ struct Attrs {
     crate_path: Path,
     core_path: Path,
     named: bool,
+    marker: Option<Ident>,
 }
 
 fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
@@ -151,6 +154,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
         crate_path: syn::parse_quote!(::sqll),
         core_path: syn::parse_quote!(::core),
         named: false,
+        marker: None,
     };
 
     for attr in &input.attrs {
@@ -161,6 +165,11 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("crate") {
                 attrs.crate_path = meta.value()?.parse()?;
+                return Ok(());
+            }
+
+            if meta.path.is_ident("marker") {
+                attrs.marker = Some(meta.value()?.parse()?);
                 return Ok(());
             }
 
@@ -340,7 +349,13 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
                 }
             };
 
-            Ok(expanded)
+            match marker::typed_row(&input, attrs.marker.as_ref(), &attrs.crate_path) {
+                Ok(typed_row) => Ok(quote!(#expanded #typed_row)),
+                Err(err) => {
+                    cx.errors.borrow_mut().push(err);
+                    Err(())
+                }
+            }
         }
     }
 }
