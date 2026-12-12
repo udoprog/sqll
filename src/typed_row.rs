@@ -36,30 +36,31 @@ use crate::{
 /// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 /// [marker]: derive@crate::Row#sqlmarker--
 ///
+/// This can only be implemented through the [`Row` derive], so types which
+/// implement [`Row`] by hand can't be used in a declaration.
+///
 /// # Examples
 ///
-/// A type which implements [`Row`] by hand has to implement this as well to be
-/// used in a declaration. Note that the marker can be any type:
-///
 /// ```
-/// use sqll::{Error, Row, Statement, TypedRow};
+/// use sqll::{Ref, Row, TypedRow};
 ///
-/// struct Name<'stmt>(&'stmt str);
-///
-/// // SAFETY: Only a single column is read.
-/// unsafe impl<'stmt> Row<'stmt> for Name<'stmt> {
-///     const COUNT: usize = 1;
-///
-///     fn from_row(stmt: &'stmt mut Statement) -> Result<Self, Error> {
-///         Ok(Self(stmt.row::<&'stmt str>()?))
-///     }
+/// #[derive(Row)]
+/// struct Owned {
+///     name: String,
 /// }
 ///
-/// enum NameRow {}
-///
-/// impl TypedRow for NameRow {
-///     type Row<'stmt> = Name<'stmt>;
+/// #[derive(Row)]
+/// #[sql(marker = BorrowedRow)]
+/// struct Borrowed<'stmt> {
+///     name: &'stmt str,
 /// }
+///
+/// fn assert_row<T: TypedRow>() {}
+///
+/// assert_row::<i64>();
+/// assert_row::<(Ref<str>, Option<i64>)>();
+/// assert_row::<Owned>();
+/// assert_row::<BorrowedRow>();
 /// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't be used to declare a row",
@@ -69,6 +70,10 @@ use crate::{
 pub trait TypedRow {
     /// The type of a row which is valid for `'stmt`.
     type Row<'stmt>: Row<'stmt>;
+
+    /// Only the derives are allowed to implement this trait.
+    #[doc(hidden)]
+    fn __only_implemented_by_derives();
 }
 
 /// The declaration of a single column in a [`TypedRow`].
@@ -88,13 +93,14 @@ pub trait TypedRow {
 /// [`FromColumn` derive]: derive@crate::FromColumn
 /// [marker]: derive@crate::FromColumn#sqlmarker--
 ///
+/// This can only be implemented through the [`FromColumn` derive]. Types which
+/// implement [`FromColumn`] by hand can be used in a declaration by wrapping
+/// them in a struct which derives it.
+///
 /// # Examples
 ///
-/// A type which implements [`FromColumn`] by hand has to implement this as well
-/// to be used in a declaration:
-///
 /// ```
-/// use sqll::{FromColumn, Result, Statement, TypedColumn, ty};
+/// use sqll::{Connection, FromColumn, Result, Statement, Statements, TypedStatement, ty};
 ///
 /// struct Timestamp {
 ///     seconds: i64,
@@ -110,18 +116,35 @@ pub trait TypedRow {
 ///     }
 /// }
 ///
-/// impl TypedColumn for Timestamp {
-///     type Column<'stmt> = Self;
+/// #[derive(FromColumn)]
+/// struct Created(Timestamp);
+///
+/// #[derive(Statements)]
+/// struct Read {
+///     #[sql = "SELECT 1767675413"]
+///     created: TypedStatement<(), Created>,
 /// }
+///
+/// let mut c = Connection::open_in_memory()?;
+/// let mut read = Read::build(&mut c)?;
+///
+/// let Created(timestamp) = read.created.query()?.first()?.expect("missing row");
+/// assert_eq!(timestamp.seconds, 1767675413);
+/// # Ok::<_, Box<dyn core::error::Error>>(())
 /// ```
 #[diagnostic::on_unimplemented(
     message = "`{Self}` can't be used to declare a column",
     note = "columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`",
-    note = "types which implement `FromColumn` by hand also have to implement `TypedColumn`"
+    note = "structs which borrow are declared with the marker from `#[sql(marker = ..)]`",
+    note = "types which implement `FromColumn` by hand have to be wrapped in a struct which derives it"
 )]
 pub trait TypedColumn {
     /// The type of a column which is valid for `'stmt`.
     type Column<'stmt>: FromColumn<'stmt>;
+
+    /// Only the derives are allowed to implement this trait.
+    #[doc(hidden)]
+    fn __only_implemented_by_derives();
 }
 
 /// Declares a column which is borrowed from the statement as `&T`, or a bind
@@ -152,6 +175,9 @@ where
     for<'stmt> &'stmt T: FromColumn<'stmt>,
 {
     type Column<'stmt> = &'stmt T;
+
+    #[inline]
+    fn __only_implemented_by_derives() {}
 }
 
 impl<T> TypedColumn for Option<T>
@@ -160,11 +186,17 @@ where
     for<'stmt> T::Column<'stmt>: FromColumn<'stmt, Type: NotNull>,
 {
     type Column<'stmt> = Option<T::Column<'stmt>>;
+
+    #[inline]
+    fn __only_implemented_by_derives() {}
 }
 
 /// Declares a dynamically typed column, which is read as a [`Value`].
 impl TypedColumn for ty::Any {
     type Column<'stmt> = Value<'stmt>;
+
+    #[inline]
+    fn __only_implemented_by_derives() {}
 }
 
 macro_rules! implement_owned {
@@ -173,6 +205,9 @@ macro_rules! implement_owned {
             $(#[$meta])*
             impl $(<$($generics)*>)? TypedColumn for $ty {
                 type Column<'stmt> = Self;
+
+                #[inline]
+                fn __only_implemented_by_derives() {}
             }
         )*
     };
@@ -211,10 +246,16 @@ where
     T: TypedColumn,
 {
     type Row<'stmt> = T::Column<'stmt>;
+
+    #[inline]
+    fn __only_implemented_by_derives() {}
 }
 
 impl TypedRow for () {
     type Row<'stmt> = ();
+
+    #[inline]
+    fn __only_implemented_by_derives() {}
 }
 
 macro_rules! implement_tuple {
@@ -224,6 +265,9 @@ macro_rules! implement_tuple {
             $($ty: TypedColumn,)*
         {
             type Row<'stmt> = ($($ty::Column<'stmt>,)*);
+
+            #[inline]
+            fn __only_implemented_by_derives() {}
         }
     };
 }

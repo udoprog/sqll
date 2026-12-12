@@ -1,0 +1,35 @@
+error: expected `=`
+ --> tests/ui/marker_invalid.rs:4:13
+  |
+4 | #[sql(marker)]
+  |             ^
+
+error: expected identifier
+ --> tests/ui/marker_invalid.rs:8:16
+  |
+8 | #[sql(marker = "LiteralRow")]
+  |                ^^^^^^^^^^^^
+
+error: expected `,`
+  --> tests/ui/marker_invalid.rs:12:20
+   |
+12 | #[sql(marker = path::PathRow)]
+   |                    ^
+
+error: `marker` may only be specified once
+  --> tests/ui/marker_invalid.rs:16:26
+   |
+16 | #[sql(marker = FirstRow, marker = SecondRow)]
+   |                          ^^^^^^
+
+error: `marker` may only be specified once
+  --> tests/ui/marker_invalid.rs:21:7
+   |
+21 | #[sql(marker = SecondColumn)]
+   |       ^^^^^^
+
+error: expected `=`
+  --> tests/ui/marker_invalid.rs:25:13
+   |
+25 | #[sql(marker)]
+   |             ^

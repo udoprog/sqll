@@ -1,0 +1,15 @@
+error[E0046]: not all trait items implemented, missing: `__only_implemented_by_derives`
+ --> tests/ui/typed_manual_impl.rs:5:1
+  |
+5 | impl TypedRow for ManualRow {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `__only_implemented_by_derives` in implementation
+  |
+  = help: implement the missing item: `fn __only_implemented_by_derives() { todo!() }`
+
+error[E0046]: not all trait items implemented, missing: `__only_implemented_by_derives`
+  --> tests/ui/typed_manual_impl.rs:11:1
+   |
+11 | impl TypedColumn for ManualColumn {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ missing `__only_implemented_by_derives` in implementation
+   |
+   = help: implement the missing item: `fn __only_implemented_by_derives() { todo!() }`

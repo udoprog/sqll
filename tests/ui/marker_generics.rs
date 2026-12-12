@@ -16,6 +16,18 @@ where
     value: T,
 }
 
+#[derive(Row)]
+#[sql(marker = TwoRow)]
+struct Two<'a, 'b>(&'a str, &'b str);
+
+#[derive(Row)]
+#[sql(marker = ConstRow)]
+struct Const<'stmt, const N: usize>(&'stmt str, [u8; N]);
+
+#[derive(FromColumn)]
+#[sql(marker = OwnedColumn)]
+struct OwnedName(String);
+
 #[derive(FromColumn)]
 #[sql(integer, marker = LevelColumn)]
 enum Level {

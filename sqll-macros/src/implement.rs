@@ -169,8 +169,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
             }
 
             if meta.path.is_ident("marker") {
-                attrs.marker = Some(meta.value()?.parse()?);
-                return Ok(());
+                return marker::parse(&mut attrs.marker, &meta);
             }
 
             if meta.path.is_ident("named") {

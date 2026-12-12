@@ -1,0 +1,52 @@
+error[E0499]: cannot borrow `stmt` as mutable more than once at a time
+  --> tests/ui/typed_borrowed_escape.rs:11:13
+   |
+10 |     let a = stmt.next_row()?;
+   |             ---- first mutable borrow occurs here
+11 |     let b = stmt.next_row()?;
+   |             ^^^^ second mutable borrow occurs here
+12 |     assert_ne!(a, b);
+   |     ---------------- first borrow later used here
+
+error[E0499]: cannot borrow `stmt` as mutable more than once at a time
+  --> tests/ui/typed_borrowed_escape.rs:18:5
+   |
+17 |     let a = stmt.next_row()?;
+   |             ---- first mutable borrow occurs here
+18 |     stmt.next_row()?;
+   |     ^^^^ second mutable borrow occurs here
+19 |     drop(a);
+   |          - first borrow later used here
+
+error[E0505]: cannot move out of `stmt` because it is borrowed
+  --> tests/ui/typed_borrowed_escape.rs:25:5
+   |
+23 | fn reset(mut stmt: BoundStatement<'_, (), Ref<str>>) -> Result<()> {
+   |          -------- binding `stmt` declared here
+24 |     let row = stmt.next_row()?;
+   |               ---- borrow of `stmt` occurs here
+25 |     stmt.reset()?;
+   |     ^^^^ move out of `stmt` occurs here
+26 |     drop(row);
+   |          --- borrow later used here
+
+error[E0597]: `stmt` does not live long enough
+  --> tests/ui/typed_borrowed_escape.rs:33:9
+   |
+31 |     let row = {
+   |         --- borrow later stored here
+32 |         let mut stmt = stmt.query()?;
+   |             -------- binding `stmt` declared here
+33 |         stmt.next_row()?
+   |         ^^^^ borrowed value does not live long enough
+34 |     };
+   |     - `stmt` dropped here while still borrowed
+
+error[E0515]: cannot return value referencing local variable `bound`
+  --> tests/ui/typed_borrowed_escape.rs:42:5
+   |
+42 |     bound.next_row()
+   |     -----^^^^^^^^^^^
+   |     |
+   |     returns a value referencing data owned by the current function
+   |     `bound` is borrowed here
