@@ -13,7 +13,8 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 ///
 /// [`Row`]: crate::Row
 ///
-/// To use a hand-written implementation in a `TypedStatement`, also implement
+/// To use a hand-written implementation in a `TypedStatement`, wrap it in a
+/// struct with the [`FromColumn` derive](derive@crate::FromColumn), see
 /// [`TypedColumn`](crate::TypedColumn).
 ///
 /// # Safe implementation

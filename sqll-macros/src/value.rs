@@ -148,8 +148,7 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
             }
 
             if meta.path.is_ident("marker") {
-                attrs.marker = Some(meta.value()?.parse()?);
-                return Ok(());
+                return marker::parse(&mut attrs.marker, &meta);
             }
 
             if meta.path.is_ident("transparent") {

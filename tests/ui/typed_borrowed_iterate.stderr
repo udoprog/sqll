@@ -1,0 +1,72 @@
+error[E0277]: the trait bound `sqll::Ref<str>: FromColumn<'_>` is not satisfied
+  --> tests/ui/typed_borrowed_iterate.rs:10:16
+   |
+10 |     for row in &mut stmt {}
+   |                ^^^^^^^^^ the trait `FromColumn<'_>` is not implemented for `sqll::Ref<str>`
+   |
+   = help: the following other types implement trait `FromColumn<'stmt>`:
+             `&'stmt [u8]` implements `FromColumn<'stmt>`
+             `&'stmt sqll::Text` implements `FromColumn<'stmt>`
+             `&'stmt str` implements `FromColumn<'stmt>`
+             `Box<[u8]>` implements `FromColumn<'_>`
+             `Box<str>` implements `FromColumn<'_>`
+             `FixedBlob<N>` implements `FromColumn<'_>`
+             `FixedText<N>` implements `FromColumn<'_>`
+             `Option<T>` implements `FromColumn<'stmt>`
+           and $N others
+   = note: required for `sqll::Ref<str>` to implement `for<'stmt> sqll::Row<'stmt>`
+   = note: required for `BoundStatement<'_, (), sqll::Ref<str>>` to implement `Iterator`
+   = note: 1 redundant requirement hidden
+   = note: required for `&mut BoundStatement<'_, (), sqll::Ref<str>>` to implement `Iterator`
+   = note: required for `&mut BoundStatement<'_, (), sqll::Ref<str>>` to implement `IntoIterator`
+
+error[E0277]: the trait bound `for<'stmt> (sqll::Ref<[u8]>, i32): sqll::Row<'stmt>` is not satisfied
+  --> tests/ui/typed_borrowed_iterate.rs:14:18
+   |
+14 |     let _ = stmt.first();
+   |                  ^^^^^ the trait `for<'stmt> sqll::Row<'stmt>` is not implemented for `(sqll::Ref<[u8]>, i32)`
+   |
+   = help: the following other types implement trait `sqll::Row<'stmt>`:
+             (T₁, T₂, …, Tₙ) up to tuples of arity 32
+note: required by a bound in `BoundStatement::<'_, I, O>::first`
+  --> src/typed.rs
+   |
+   | impl<I, O> BoundStatement<'_, I, O> {
+...
+   |     pub fn first(mut self) -> Result<Option<O>, Error>
+   |     where
+   |         O: for<'stmt> Row<'stmt>,
+   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `BoundStatement::<'_, I, O>::first`
+
+error[E0277]: the trait bound `for<'stmt> PersonRow: sqll::Row<'stmt>` is not satisfied
+  --> tests/ui/typed_borrowed_iterate.rs:18:18
+   |
+18 |     let _ = stmt.first();
+   |                  ^^^^^ unsatisfied trait bound
+   |
+help: the trait `FromColumn<'_>` is not implemented for `PersonRow`
+  --> tests/ui/typed_borrowed_iterate.rs:3:10
+   |
+ 3 | #[derive(Row)]
+   |          ^^^
+   = help: the following other types implement trait `FromColumn<'stmt>`:
+             `&'stmt [u8]` implements `FromColumn<'stmt>`
+             `&'stmt sqll::Text` implements `FromColumn<'stmt>`
+             `&'stmt str` implements `FromColumn<'stmt>`
+             `Box<[u8]>` implements `FromColumn<'_>`
+             `Box<str>` implements `FromColumn<'_>`
+             `FixedBlob<N>` implements `FromColumn<'_>`
+             `FixedText<N>` implements `FromColumn<'_>`
+             `Option<T>` implements `FromColumn<'stmt>`
+           and $N others
+   = note: required for `PersonRow` to implement `for<'stmt> sqll::Row<'stmt>`
+note: required by a bound in `BoundStatement::<'_, I, O>::first`
+  --> src/typed.rs
+   |
+   | impl<I, O> BoundStatement<'_, I, O> {
+...
+   |     pub fn first(mut self) -> Result<Option<O>, Error>
+   |     where
+   |         O: for<'stmt> Row<'stmt>,
+   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `BoundStatement::<'_, I, O>::first`
+   = note: this error originates in the derive macro `Row` (in Nightly builds, run with -Z macro-backtrace for more info)

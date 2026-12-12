@@ -139,6 +139,23 @@ where
     /// assert_eq!(write.insert_user.execute(("Bob", 30))?, 1);
     /// # Ok::<(), Box<dyn core::error::Error>>(())
     /// ```
+    ///
+    /// Binding the wrong number of parameters is rejected:
+    ///
+    /// ```compile_fail,E0080
+    /// # use sqll::{Connection, Ref, Statements, TypedStatement};
+    /// #[derive(Statements)]
+    /// struct Write {
+    ///     #[sql = "INSERT INTO users (name, age) VALUES (?, ?)"]
+    ///     insert_user: TypedStatement<(Ref<str>, i32), ()>,
+    /// }
+    ///
+    /// # let mut c = Connection::open_in_memory()?;
+    /// # c.execute("CREATE TABLE users (name TEXT, age INTEGER)")?;
+    /// let mut write = Write::build(&mut c)?;
+    /// write.insert_user.execute("Alice")?;
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
     #[track_caller]
     pub fn execute<B>(&mut self, bind: B) -> Result<usize, Error>
     where
@@ -210,6 +227,23 @@ where
     ///     .collect::<Result<Vec<_>, _>>()?;
     ///
     /// assert_eq!(out, [("Bob".to_string(), 35)]);
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
+    ///
+    /// Binding the wrong number of parameters is rejected:
+    ///
+    /// ```compile_fail,E0080
+    /// # use sqll::{Connection, Ref, Statements, TypedStatement};
+    /// #[derive(Statements)]
+    /// struct Read {
+    ///     #[sql = "SELECT name FROM users WHERE name = ? AND age = ?"]
+    ///     users: TypedStatement<(Ref<str>, i32), Ref<str>>,
+    /// }
+    ///
+    /// # let mut c = Connection::open_in_memory()?;
+    /// # c.execute("CREATE TABLE users (name TEXT, age INTEGER)")?;
+    /// let mut read = Read::build(&mut c)?;
+    /// read.users.bind(("Alice",))?;
     /// # Ok::<(), Box<dyn core::error::Error>>(())
     /// ```
     #[track_caller]

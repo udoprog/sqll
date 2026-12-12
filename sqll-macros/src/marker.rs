@@ -3,7 +3,23 @@
 
 use proc_macro2::TokenStream;
 use quote::quote;
+use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, Error, GenericParam, Ident, Path};
+
+/// Parse the value of `#[sql(marker = ..)]`.
+pub(super) fn parse(marker: &mut Option<Ident>, meta: &ParseNestedMeta<'_>) -> Result<(), Error> {
+    let value = meta.value()?.parse()?;
+
+    if marker.is_some() {
+        return Err(Error::new_spanned(
+            &meta.path,
+            "`marker` may only be specified once",
+        ));
+    }
+
+    *marker = Some(value);
+    Ok(())
+}
 
 /// Implement `TypedRow` for a type which implements `Row`.
 pub(super) fn typed_row(
@@ -66,6 +82,9 @@ fn expand(
             #[automatically_derived]
             impl #typed_t for #marker {
                 type #assoc<'__stmt> = #ident<'__stmt>;
+
+                #[inline]
+                fn __only_implemented_by_derives() {}
             }
         });
     }
@@ -90,6 +109,9 @@ fn expand(
         #[automatically_derived]
         impl #impl_generics #typed_t for #ident #ty_generics #where_clause {
             type #assoc<'__stmt> = #ident #ty_generics;
+
+            #[inline]
+            fn __only_implemented_by_derives() {}
         }
     })
 }

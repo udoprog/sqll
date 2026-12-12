@@ -1,0 +1,437 @@
+error[E0277]: `&'static str` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:27:14
+   |
+27 |     column::<&'static str>();
+   |              ^^^^^^^^^^^^ the trait `TypedColumn` is not implemented for `&'static str`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+help: the trait `TypedColumn` is implemented for `String`
+  --> src/typed_row.rs
+   |
+   |               impl $(<$($generics)*>)? TypedColumn for $ty {
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | / implement_owned! {
+   | |     i8,
+   | |     i16,
+   | |     i32,
+...  |
+   | |     Box<[u8]>,
+   | | }
+   | |_- in this macro invocation
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+   = note: this error originates in the macro `implement_owned` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `&'static [u8]` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:28:14
+   |
+28 |     column::<Option<&'static [u8]>>();
+   |              ^^^^^^^^^^^^^^^^^^^^^ the trait `TypedColumn` is not implemented for `&'static [u8]`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+help: the trait `TypedColumn` is implemented for `[u8; N]`
+  --> src/typed_row.rs
+   |
+   |               impl $(<$($generics)*>)? TypedColumn for $ty {
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | / implement_owned! {
+   | |     i8,
+   | |     i16,
+   | |     i32,
+...  |
+   | |     Box<[u8]>,
+   | | }
+   | |_- in this macro invocation
+   = note: required for `Option<&'static [u8]>` to implement `TypedColumn`
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+   = note: this error originates in the macro `implement_owned` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Value<'static>` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:29:14
+   |
+29 |     column::<Value<'static>>();
+   |              ^^^^^^^^^^^^^^ the trait `TypedColumn` is not implemented for `Value<'static>`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedColumn`:
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             String
+             Vec<u8>
+             [u8; N]
+           and $N others
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: `Name<'static>` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:30:14
+   |
+30 |     column::<Name<'static>>();
+   |              ^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `TypedColumn` is not implemented for `Name<'static>`
+  --> tests/ui/typed_declare_invalid.rs:9:1
+   |
+ 9 | struct Name<'stmt>(&'stmt str);
+   | ^^^^^^^^^^^^^^^^^^
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedColumn`:
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             String
+             Vec<u8>
+             [u8; N]
+           and $N others
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: `(&'static str, i32)` can't be used to declare a row
+  --> tests/ui/typed_declare_invalid.rs:31:11
+   |
+31 |     row::<(&'static str, i32)>();
+   |           ^^^^^^^^^^^^^^^^^^^ the trait `TypedRow` is not implemented for `(&'static str, i32)`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = help: the following other types implement trait `TypedRow`:
+             (T₁, T₂, …, Tₙ) up to tuples of arity 32
+note: required by a bound in `row`
+  --> tests/ui/typed_declare_invalid.rs:21:11
+   |
+21 | fn row<T: TypedRow>() {}
+   |           ^^^^^^^^ required by this bound in `row`
+
+error[E0277]: `Person<'static>` can't be used to declare a row
+  --> tests/ui/typed_declare_invalid.rs:32:11
+   |
+32 |     row::<Person<'static>>();
+   |           ^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `TypedColumn` is not implemented for `Person<'static>`
+  --> tests/ui/typed_declare_invalid.rs:4:1
+   |
+ 4 | struct Person<'stmt> {
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = help: the following other types implement trait `TypedColumn`:
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             String
+             Vec<u8>
+             [u8; N]
+           and $N others
+   = note: required for `Person<'static>` to implement `TypedRow`
+note: required by a bound in `row`
+  --> tests/ui/typed_declare_invalid.rs:21:11
+   |
+21 | fn row<T: TypedRow>() {}
+   |           ^^^^^^^^ required by this bound in `row`
+
+error[E0277]: the trait bound `for<'stmt> &'stmt i32: FromColumn<'stmt>` is not satisfied
+  --> tests/ui/typed_declare_invalid.rs:35:14
+   |
+35 |     column::<Ref<i32>>();
+   |              ^^^^^^^^ the trait `for<'stmt> FromColumn<'stmt>` is not implemented for `&'stmt i32`
+   |
+help: the trait `FromColumn<'stmt>` is not implemented for `&'stmt i32`
+      but trait `FromColumn<'_>` is implemented for `i32`
+  --> src/from_column/mod.rs
+   |
+   |         impl FromColumn<'_> for $ty {
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | lossy!(i32, "integer {} cannot be converted to i32");
+   | ---------------------------------------------------- in this macro invocation
+   = help: for that trait implementation, expected `i32`, found `&'stmt i32`
+   = note: required for `sqll::Ref<i32>` to implement `TypedColumn`
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+   = note: this error originates in the macro `lossy` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `for<'stmt> &'stmt String: FromColumn<'stmt>` is not satisfied
+  --> tests/ui/typed_declare_invalid.rs:36:14
+   |
+36 |     column::<Ref<String>>();
+   |              ^^^^^^^^^^^ the trait `for<'stmt> FromColumn<'stmt>` is not implemented for `&'stmt String`
+   |
+help: the trait `FromColumn<'stmt>` is not implemented for `&'stmt String`
+      but trait `FromColumn<'_>` is implemented for `String`
+  --> src/from_column/alloc.rs
+   |
+   | impl FromColumn<'_> for String {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `String`, found `&'stmt String`
+   = note: required for `sqll::Ref<String>` to implement `TypedColumn`
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: the trait bound `for<'stmt> &'stmt [u8; 4]: FromColumn<'stmt>` is not satisfied
+  --> tests/ui/typed_declare_invalid.rs:37:14
+   |
+37 |     column::<Ref<[u8; 4]>>();
+   |              ^^^^^^^^^^^^ the trait `for<'stmt> FromColumn<'stmt>` is not implemented for `&'stmt [u8; 4]`
+   |
+help: the following other types implement trait `FromColumn<'stmt>`
+  --> src/from_column/mod.rs
+   |
+   | impl<'stmt> FromColumn<'stmt> for &'stmt [u8] {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `&[u8]`
+...
+   | impl<const N: usize> FromColumn<'_> for [u8; N] {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8; N]`
+   = note: required for `sqll::Ref<[u8; 4]>` to implement `TypedColumn`
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: the trait bound `for<'stmt> &'stmt [i32]: FromColumn<'stmt>` is not satisfied
+  --> tests/ui/typed_declare_invalid.rs:38:14
+   |
+38 |     column::<Ref<[i32]>>();
+   |              ^^^^^^^^^^ the trait `for<'stmt> FromColumn<'stmt>` is not implemented for `&'stmt [i32]`
+   |
+help: the following other types implement trait `FromColumn<'stmt>`
+  --> src/from_column/mod.rs
+   |
+   | impl<'stmt> FromColumn<'stmt> for &'stmt [u8] {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `&[u8]`
+...
+   | impl<const N: usize> FromColumn<'_> for [u8; N] {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `[u8; N]`
+   = note: required for `sqll::Ref<[i32]>` to implement `TypedColumn`
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: the trait bound `for<'stmt> &'stmt sqll::Ref<str>: FromColumn<'stmt>` is not satisfied
+  --> tests/ui/typed_declare_invalid.rs:39:14
+   |
+39 |     column::<Ref<Ref<str>>>();
+   |              ^^^^^^^^^^^^^ the trait `for<'stmt> FromColumn<'stmt>` is not implemented for `&'stmt sqll::Ref<str>`
+   |
+   = help: the following other types implement trait `FromColumn<'stmt>`:
+             `&'stmt [u8]` implements `FromColumn<'stmt>`
+             `&'stmt sqll::Text` implements `FromColumn<'stmt>`
+             `&'stmt str` implements `FromColumn<'stmt>`
+             `Box<[u8]>` implements `FromColumn<'_>`
+             `Box<str>` implements `FromColumn<'_>`
+             `Custom` implements `FromColumn<'_>`
+             `FixedBlob<N>` implements `FromColumn<'_>`
+             `FixedText<N>` implements `FromColumn<'_>`
+           and $N others
+   = note: required for `sqll::Ref<sqll::Ref<str>>` to implement `TypedColumn`
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: `()` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:42:14
+   |
+42 |     column::<()>();
+   |              ^^ the trait `TypedColumn` is not implemented for `()`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedColumn`:
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             String
+             Vec<u8>
+             [u8; N]
+           and $N others
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: `(i32,)` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:43:14
+   |
+43 |     column::<(i32,)>();
+   |              ^^^^^^ the trait `TypedColumn` is not implemented for `(i32,)`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedColumn`:
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             String
+             Vec<u8>
+             [u8; N]
+           and $N others
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: `((i32,), i32)` can't be used to declare a row
+  --> tests/ui/typed_declare_invalid.rs:44:11
+   |
+44 |     row::<((i32,), i32)>();
+   |           ^^^^^^^^^^^^^ the trait `TypedRow` is not implemented for `((i32,), i32)`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = help: the following other types implement trait `TypedRow`:
+             (T₁, T₂, …, Tₙ) up to tuples of arity 32
+note: required by a bound in `row`
+  --> tests/ui/typed_declare_invalid.rs:21:11
+   |
+21 | fn row<T: TypedRow>() {}
+   |           ^^^^^^^^ required by this bound in `row`
+
+error[E0277]: `(i32, i32)` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:45:11
+   |
+45 |     row::<Option<(i32, i32)>>();
+   |           ^^^^^^^^^^^^^^^^^^ the trait `TypedColumn` is not implemented for `(i32, i32)`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedColumn`:
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             String
+             Vec<u8>
+             [u8; N]
+           and $N others
+   = note: required for `Option<(i32, i32)>` to implement `TypedColumn`
+   = note: required for `Option<(i32, i32)>` to implement `TypedRow`
+note: required by a bound in `row`
+  --> tests/ui/typed_declare_invalid.rs:21:11
+   |
+21 | fn row<T: TypedRow>() {}
+   |           ^^^^^^^^ required by this bound in `row`
+
+error[E0277]: the trait bound `Nullable<sqll::ty::Integer>: NotNull` is not satisfied
+  --> tests/ui/typed_declare_invalid.rs:48:14
+   |
+48 |     column::<Option<Option<i32>>>();
+   |              ^^^^^^^^^^^^^^^^^^^ the trait `NotNull` is not implemented for `Nullable<sqll::ty::Integer>`
+   |
+   = help: the following other types implement trait `NotNull`:
+             sqll::ty::Any
+             sqll::ty::Blob
+             sqll::ty::Float
+             sqll::ty::Integer
+             sqll::ty::Text
+   = note: required for `Option<Option<i32>>` to implement `TypedColumn`
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: `Custom` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:51:14
+   |
+51 |     column::<Custom>();
+   |              ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `TypedColumn` is not implemented for `Custom`
+  --> tests/ui/typed_declare_invalid.rs:11:1
+   |
+11 | struct Custom;
+   | ^^^^^^^^^^^^^
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedColumn`:
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             String
+             Vec<u8>
+             [u8; N]
+           and $N others
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
+
+error[E0277]: `usize` can't be used to declare a column
+  --> tests/ui/typed_declare_invalid.rs:52:14
+   |
+52 |     column::<usize>();
+   |              ^^^^^ the trait `TypedColumn` is not implemented for `usize`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedColumn`:
+             f32
+             f64
+             i128
+             i16
+             i32
+             i64
+             i8
+             u128
+           and $N others
+note: required by a bound in `column`
+  --> tests/ui/typed_declare_invalid.rs:23:14
+   |
+23 | fn column<T: TypedColumn>() {}
+   |              ^^^^^^^^^^^ required by this bound in `column`
