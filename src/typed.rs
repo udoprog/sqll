@@ -8,7 +8,7 @@ use core::iter::FusedIterator;
 use core::marker::PhantomData;
 use core::mem::ManuallyDrop;
 
-use crate::{Bind, Error, Row, SendStatement};
+use crate::{Bind, Error, Row, SendStatement, TypedRow};
 
 /// A typed wrapper around [`SendStatement`] that encodes the expected bind
 /// parameter and column counts in the type system. This allows for ahead of
@@ -46,6 +46,46 @@ use crate::{Bind, Error, Row, SendStatement};
 ///     insert_user: TypedStatement<(String, i32), ()>,
 /// }
 /// ```
+///
+/// # Borrowing
+///
+/// Rows can borrow from the statement instead of being copied out of it. Such
+/// columns are declared as [`Ref`], so that `Ref<str>` is read as `&str`.
+/// Structs which borrow are declared through a [marker]. See [`TypedRow`] for
+/// everything that can be declared.
+///
+/// Each row is only valid until the next one is read, so they are read with
+/// [`BoundStatement::next_row`] rather than through [`Iterator`].
+///
+/// ```
+/// use sqll::{OpenOptions, Ref, Statements, TypedStatement};
+///
+/// #[derive(Statements)]
+/// #[sql(read_only)]
+/// struct Read {
+///     #[sql = "SELECT name, age FROM users ORDER BY age"]
+///     all_users: TypedStatement<(), (Ref<str>, i32)>,
+/// }
+///
+/// let mut c = OpenOptions::new().read_write().create().open_in_memory()?;
+///
+/// c.execute("CREATE TABLE users (name TEXT, age INTEGER)")?;
+/// c.execute("INSERT INTO users (name, age) VALUES ('Alice', 25), ('Bob', 35)")?;
+///
+/// let mut read = Read::build(&mut c)?;
+/// let mut all_users = read.all_users.query()?;
+///
+/// while let Some((name, age)) = all_users.next_row()? {
+///     println!("{name} is {age} years old");
+/// }
+/// # Ok::<(), Box<dyn core::error::Error>>(())
+/// ```
+///
+/// Bind parameters can always be borrowed regardless of how they are declared,
+/// since only their count is checked.
+///
+/// [`Ref`]: crate::Ref
+/// [marker]: derive@crate::Row#sqlmarker--
 pub struct TypedStatement<I, O> {
     inner: SendStatement,
     _marker: PhantomData<(I, O)>,
@@ -95,8 +135,8 @@ where
     /// c.execute("CREATE TABLE users (name TEXT, age INTEGER)")?;
     ///
     /// let mut write = Write::build(&mut c)?;
-    /// assert_eq!(write.insert_user.execute(("Alice".to_string(), 25))?, 1);
-    /// assert_eq!(write.insert_user.execute(("Bob".to_string(), 30))?, 1);
+    /// assert_eq!(write.insert_user.execute(("Alice", 25))?, 1);
+    /// assert_eq!(write.insert_user.execute(("Bob", 30))?, 1);
     /// # Ok::<(), Box<dyn core::error::Error>>(())
     /// ```
     #[track_caller]
@@ -235,7 +275,7 @@ impl core::error::Error for TryFromSendStatementError {}
 impl<I, O> TryFrom<SendStatement> for TypedStatement<I, O>
 where
     I: Bind,
-    O: for<'stmt> Row<'stmt>,
+    O: TypedRow,
 {
     type Error = TryFromSendStatementError;
 
@@ -249,10 +289,12 @@ where
             });
         }
 
-        if inner.column_count() != O::COUNT as i32 {
+        let column_count = <O::Row<'_> as Row<'_>>::COUNT as i32;
+
+        if inner.column_count() != column_count {
             return Err(TryFromSendStatementError {
                 kind: TryFromSendStatementErrorKind::ColumnCount {
-                    expected: O::COUNT as i32,
+                    expected: column_count,
                     actual: inner.column_count(),
                 },
             });
@@ -271,6 +313,9 @@ where
 /// A `BoundStatement` is an [`Iterator`] over the rows of the statement, each
 /// item being a `Result<O>`. Once it has returned `None` or an error it is
 /// fused and keeps returning `None`.
+///
+/// Rows which borrow from the statement can't be iterated over, use
+/// [`next_row`] to read them instead.
 ///
 /// When a `BoundStatement` is dropped it resets the underlying statement (any
 /// reset error is ignored), so the statement can be bound again even if it was
@@ -314,6 +359,7 @@ where
 /// # Ok::<(), Box<dyn core::error::Error>>(())
 /// ```
 ///
+/// [`next_row`]: BoundStatement::next_row
 /// [`reset`]: BoundStatement::reset
 pub struct BoundStatement<'stmt, I, O> {
     stmt: &'stmt mut SendStatement,
@@ -325,10 +371,86 @@ pub struct BoundStatement<'stmt, I, O> {
 }
 
 impl<I, O> BoundStatement<'_, I, O> {
+    /// Read the next row, which is allowed to borrow from the statement.
+    ///
+    /// The row has to be dropped before the next one can be read. Returns
+    /// `None` once there are no more rows. Like the [`Iterator`]
+    /// implementation this is fused, so after the last row or an error it
+    /// keeps returning `None`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sqll::{OpenOptions, Ref, Statements, TypedStatement};
+    ///
+    /// #[derive(Statements)]
+    /// #[sql(read_only)]
+    /// struct Read {
+    ///     #[sql = "SELECT name, email FROM users WHERE name = ?"]
+    ///     by_name: TypedStatement<Ref<str>, (Ref<str>, Option<Ref<str>>)>,
+    /// }
+    ///
+    /// let mut c = OpenOptions::new().read_write().create().open_in_memory()?;
+    ///
+    /// c.execute("CREATE TABLE users (name TEXT, email TEXT)")?;
+    /// c.execute("INSERT INTO users VALUES ('Alice', 'alice@example.com'), ('Bob', NULL)")?;
+    ///
+    /// let mut read = Read::build(&mut c)?;
+    ///
+    /// let mut stmt = read.by_name.bind("Alice")?;
+    /// assert_eq!(stmt.next_row()?, Some(("Alice", Some("alice@example.com"))));
+    /// assert_eq!(stmt.next_row()?, None);
+    /// drop(stmt);
+    ///
+    /// let mut stmt = read.by_name.bind("Bob")?;
+    /// assert_eq!(stmt.next_row()?, Some(("Bob", None)));
+    /// # Ok::<(), Box<dyn core::error::Error>>(())
+    /// ```
+    ///
+    /// Holding on to a row while reading the next one is rejected:
+    ///
+    /// ```compile_fail,E0499
+    /// use sqll::{BoundStatement, Error, Ref};
+    ///
+    /// fn first_two(mut stmt: BoundStatement<'_, (), Ref<str>>) -> Result<(), Error> {
+    ///     let a = stmt.next_row()?;
+    ///     let b = stmt.next_row()?;
+    ///     assert_ne!(a, b);
+    ///     Ok(())
+    /// }
+    /// ```
+    #[inline]
+    pub fn next_row(&mut self) -> Result<Option<O::Row<'_>>, Error>
+    where
+        O: TypedRow,
+    {
+        self.read_row()
+    }
+
+    /// Read the next row as `T`, keeping track of when the statement is done.
+    #[inline]
+    fn read_row<'row, T>(&'row mut self) -> Result<Option<T>, Error>
+    where
+        T: Row<'row>,
+    {
+        if self.done {
+            return Ok(None);
+        }
+
+        let result = self.stmt.next();
+        self.done = !matches!(result, Ok(Some(..)));
+        result
+    }
+
     /// Consume the bound statement and return the first row, if any, resetting
     /// the underlying statement. This is a convenient way to execute a query
     /// that is expected to return at most one row, without needing to manually
     /// reset the statement or handle multiple rows.
+    ///
+    /// The row can't borrow from the statement since it has been reset, use
+    /// [`next_row`] to read a single borrowed row.
+    ///
+    /// [`next_row`]: BoundStatement::next_row
     ///
     /// # Examples
     ///
@@ -471,21 +593,7 @@ where
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        if self.done {
-            return None;
-        }
-
-        match self.stmt.next() {
-            Ok(Some(row)) => Some(Ok(row)),
-            Ok(None) => {
-                self.done = true;
-                None
-            }
-            Err(e) => {
-                self.done = true;
-                Some(Err(e))
-            }
-        }
+        self.read_row().transpose()
     }
 }
 

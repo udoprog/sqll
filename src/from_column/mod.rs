@@ -13,6 +13,9 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 ///
 /// [`Row`]: crate::Row
 ///
+/// To use a hand-written implementation in a `TypedStatement`, also implement
+/// [`TypedColumn`](crate::TypedColumn).
+///
 /// # Safe implementation
 ///
 /// Note that column loading is separated into two stages: checking and loading.
