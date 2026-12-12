@@ -98,6 +98,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
     let is_read_only_t = quote!(#crate_path::IsReadOnly);
     let statements_t = quote!(#crate_path::Statements);
     let try_from_t = quote!(::core::convert::TryFrom);
+    let private = quote!(#crate_path::__private);
 
     let mut assert_read_only_impl = None;
     let mut members = Vec::new();
@@ -249,7 +250,16 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
         } else {
             let query = query.output();
 
+            // Spanned so that errors point to the type of the field.
+            let check = quote_spanned! { ty.span() =>
+                __SqllField::<#ty>::check();
+            };
+
             builders.push(quote! {{
+                #[allow(unused_imports)]
+                use #private::{AnyField as _, Field as __SqllField};
+                #check
+
                 let stmt = match c.prepare_with(#query).persistent().build() {
                     Ok(stmt) => stmt,
                     Err(error) => {

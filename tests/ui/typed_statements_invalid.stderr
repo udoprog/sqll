@@ -1,0 +1,125 @@
+error[E0277]: `&'static str` can't be used to declare a row
+  --> tests/ui/typed_statements_invalid.rs:20:15
+   |
+20 |     borrowed: TypedStatement<(), &'static str>,
+   |               ^^^^^^^^^^^^^^ the trait `TypedColumn` is not implemented for `&'static str`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+help: the trait `TypedColumn` is implemented for `String`
+  --> src/typed_row.rs
+   |
+   |               impl $(<$($generics)*>)? TypedColumn for $ty {
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+   | / implement_owned! {
+   | |     i8,
+   | |     i16,
+   | |     i32,
+...  |
+   | |     OwnedValue,
+   | | }
+   | |_- in this macro invocation
+   = note: required for `&'static str` to implement `TypedRow`
+note: required by a bound in `sqll::__private::Field::<TypedStatement<I, O>>::check`
+  --> src/__private.rs
+   |
+   | impl<I, O> Field<TypedStatement<I, O>> {
+   |     #[inline]
+   |     pub fn check()
+...
+   |         O: TypedRow,
+   |            ^^^^^^^^ required by this bound in `Field::<TypedStatement<I, O>>::check`
+   = note: this error originates in the macro `implement_owned` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `TypedStatement<(), &'static str>: TryFrom<SendStatement>` is not satisfied
+  --> tests/ui/typed_statements_invalid.rs:20:15
+   |
+20 |     borrowed: TypedStatement<(), &'static str>,
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `TryFrom<SendStatement>` is not implemented for `TypedStatement<(), &'static str>`
+   |
+help: the trait `TryFrom<SendStatement>` is conditionally implemented for `TypedStatement<I, O>`
+  --> src/typed.rs
+   |
+   | / impl<I, O> TryFrom<SendStatement> for TypedStatement<I, O>
+   | | where
+   | |     I: Bind,
+   | |     O: TypedRow,
+   | |________--------^
+   |          |
+   |          unsatisfied requirement introduced here: `&'static str: TypedRow`
+
+error[E0277]: `(i64, Custom)` can't be used to declare a row
+  --> tests/ui/typed_statements_invalid.rs:22:13
+   |
+22 |     custom: Alias<(i64, Custom)>,
+   |             ^^^^^ the trait `TypedRow` is not implemented for `(i64, Custom)`
+   |
+   = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
+   = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
+   = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
+   = help: the following other types implement trait `TypedRow`:
+             (T₁, T₂, …, Tₙ) up to tuples of arity 32
+note: required by a bound in `sqll::__private::Field::<TypedStatement<I, O>>::check`
+  --> src/__private.rs
+   |
+   | impl<I, O> Field<TypedStatement<I, O>> {
+   |     #[inline]
+   |     pub fn check()
+...
+   |         O: TypedRow,
+   |            ^^^^^^^^ required by this bound in `Field::<TypedStatement<I, O>>::check`
+
+error[E0277]: the trait bound `TypedStatement<(), (i64, Custom)>: TryFrom<SendStatement>` is not satisfied
+  --> tests/ui/typed_statements_invalid.rs:22:13
+   |
+22 |     custom: Alias<(i64, Custom)>,
+   |             ^^^^^^^^^^^^^^^^^^^^ the trait `TryFrom<SendStatement>` is not implemented for `TypedStatement<(), (i64, Custom)>`
+   |
+help: the trait `TryFrom<SendStatement>` is conditionally implemented for `TypedStatement<I, O>`
+  --> src/typed.rs
+   |
+   | / impl<I, O> TryFrom<SendStatement> for TypedStatement<I, O>
+   | | where
+   | |     I: Bind,
+   | |     O: TypedRow,
+   | |________--------^
+   |          |
+   |          unsatisfied requirement introduced here: `(i64, Custom): TypedRow`
+
+error[E0277]: the trait bound `TypedStatement<(), &'static str>: TryFrom<SendStatement>` is not satisfied
+  --> tests/ui/typed_statements_invalid.rs:15:10
+   |
+15 | #[derive(Statements)]
+   |          ^^^^^^^^^^ the trait `TryFrom<SendStatement>` is not implemented for `TypedStatement<(), &'static str>`
+   |
+help: the trait `TryFrom<SendStatement>` is conditionally implemented for `TypedStatement<I, O>`
+  --> src/typed.rs
+   |
+   | / impl<I, O> TryFrom<SendStatement> for TypedStatement<I, O>
+   | | where
+   | |     I: Bind,
+   | |     O: TypedRow,
+   | |________--------^
+   |          |
+   |          unsatisfied requirement introduced here: `&'static str: TypedRow`
+   = note: this error originates in the derive macro `Statements` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `TypedStatement<(), (i64, Custom)>: TryFrom<SendStatement>` is not satisfied
+  --> tests/ui/typed_statements_invalid.rs:15:10
+   |
+15 | #[derive(Statements)]
+   |          ^^^^^^^^^^ the trait `TryFrom<SendStatement>` is not implemented for `TypedStatement<(), (i64, Custom)>`
+   |
+help: the trait `TryFrom<SendStatement>` is conditionally implemented for `TypedStatement<I, O>`
+  --> src/typed.rs
+   |
+   | / impl<I, O> TryFrom<SendStatement> for TypedStatement<I, O>
+   | | where
+   | |     I: Bind,
+   | |     O: TypedRow,
+   | |________--------^
+   |          |
+   |          unsatisfied requirement introduced here: `(i64, Custom): TypedRow`
+   = note: this error originates in the derive macro `Statements` (in Nightly builds, run with -Z macro-backtrace for more info)

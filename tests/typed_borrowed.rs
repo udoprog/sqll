@@ -4,8 +4,8 @@
 
 use anyhow::Result;
 use sqll::{
-    Bind, Code, Connection, Error, FixedBlob, FixedText, FromColumn, Null, OpenOptions, Ref, Row,
-    Statement, Statements, Text, TypedRow, TypedStatement, ty,
+    Bind, Code, Connection, Error, FixedBlob, FixedText, FromColumn, Null, OpenOptions, OwnedValue,
+    Ref, Row, Statement, Statements, Text, TypedRow, TypedStatement, ty,
 };
 
 /// Statements have to be `Send` to be used in a pool.
@@ -305,6 +305,15 @@ fn owned_columns() -> Result<()> {
     let (Null, text, blob) = stmt.next_row()?.expect("row");
     assert_eq!(text.as_text(), Text::new("Bob"));
     assert_eq!(blob.as_slice(), [1]);
+
+    // `NULL` is one of its values, so it is never optional.
+    let mut stmt = typed::<(), (OwnedValue, OwnedValue)>(&c, "SELECT 1, NULL")?;
+    let expected = (OwnedValue::Integer(1), OwnedValue::Null);
+    assert_eq!(stmt.query()?.next_row()?.as_ref(), Some(&expected));
+    assert_eq!(stmt.query()?.first()?, Some(expected));
+
+    let mut stmt = typed::<(), OwnedValue>(&c, "SELECT 'Alice'")?;
+    assert_eq!(stmt.query()?.first()?, Some(OwnedValue::from("Alice")));
     Ok(())
 }
 
