@@ -476,8 +476,13 @@ fn replace_version_in(cargo_toml: &Path, version: &Version) -> Result<()> {
         .context(Message::ParsingVersionPattern)?;
 
     let new_contents = re.replace_all(&contents, |caps: &Captures| {
-        let base = caps.get(1).unwrap().as_str();
-        format!("version = \"{base}+sqlite{version}\"")
+        let Some(base) = caps.get(1) else {
+            return caps
+                .get(0)
+                .map_or_else(String::new, |m| m.as_str().to_owned());
+        };
+
+        format!("version = \"{}+sqlite{version}\"", base.as_str())
     });
 
     fs::write(cargo_toml, new_contents.as_bytes())
