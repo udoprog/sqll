@@ -11,17 +11,19 @@
 //! * `sqll-sys/sqlite3-version-bundled` to determine which version of sqlite3
 //!   to bundle.
 
+mod error;
+
 const BLOCKLIST: &[&str] = &["=3.52.0"];
 
 use std::env;
+use std::error::Error as _;
 use std::fs;
 use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::ensure;
-use anyhow::{Context, Result, anyhow};
+use because::Context;
 use bindgen::Builder;
 use bindgen::callbacks::{IntKind, ParseCallbacks};
 use clap::Parser;
@@ -31,12 +33,12 @@ use regex::RegexSet;
 use relative_path::Component;
 use relative_path::RelativePath;
 use reqwest::Client;
-use reqwest::Method;
-use reqwest::Request;
 use reqwest::header;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use zip::ZipArchive;
+
+use self::error::{Message, Result};
 
 const URL: &str = "https://github.com/sqlite/sqlite";
 const API_TAGS: &str = "https://api.github.com/repos/sqlite/sqlite/tags";
@@ -108,10 +110,10 @@ macro_rules! cmd {
         let mut c = Command::new($cmd);
         $(c.arg($arg);)*
         c.current_dir(&$path);
-        let status = c.status()?;
+        let status = c.status().with_context(|| Message::Running(name.clone()))?;
 
         if !status.success() {
-            return Err(anyhow::anyhow!("{name}: {status}"));
+            return Err(Message::CommandFailed { name, status }.into());
         }
     }};
 }
@@ -137,7 +139,7 @@ async fn entry(opts: &Opts) -> Result<()> {
     let mut blocklist = Vec::new();
 
     for req in BLOCKLIST {
-        blocklist.push(VersionReq::parse(req)?);
+        blocklist.push(VersionReq::parse(req).context(Message::ParsingBlocklist(req))?);
     }
 
     for &e in EXCLUDE {
@@ -148,12 +150,10 @@ async fn entry(opts: &Opts) -> Result<()> {
         exclude.push(e.to_owned());
     }
 
-    let exclude = RegexSet::new(exclude)?;
+    let exclude = RegexSet::new(exclude).context(Message::BuildingExclude)?;
 
-    let mut root = PathBuf::from(
-        env::var_os("CARGO_MANIFEST_DIR")
-            .context("CARGO_MANIFEST_DIR environment variable not set")?,
-    );
+    let mut root =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").context(Message::MissingManifestDir)?);
 
     root.pop();
 
@@ -162,10 +162,9 @@ async fn entry(opts: &Opts) -> Result<()> {
     let versions_file = sys_root.join("versions");
 
     let version = fs::read_to_string(&versions_file)
-        .with_context(|| anyhow!("{}", versions_file.display()))?;
+        .with_context(|| Message::VersionsFile(versions_file.clone()))?;
 
-    let (minimum, mut bundled) =
-        parse_versions(&version).with_context(|| anyhow!("parsing versions file"))?;
+    let (minimum, mut bundled) = parse_versions(&version).context(Message::ParsingVersionsFile)?;
 
     if opts.update {
         let Some(version) = download_latest_version(3, &blocklist).await? else {
@@ -200,23 +199,23 @@ async fn entry(opts: &Opts) -> Result<()> {
 
         let bytes = reqwest::get(&url)
             .await
-            .context("downloading sqlite3 source")?
+            .context(Message::DownloadingSource)?
             .bytes()
             .await
-            .context("reading sqlite3 source")?;
+            .context(Message::ReadingSource)?;
 
         if work_dir.is_dir() {
-            fs::remove_dir_all(&work_dir).context("removing existing work directory")?;
+            fs::remove_dir_all(&work_dir).context(Message::RemovingWorkDirectory)?;
         }
 
-        fs::create_dir_all(&work_dir).context("creating work directory")?;
+        fs::create_dir_all(&work_dir).context(Message::CreatingWorkDirectory)?;
         extract_archive(&work_dir, &bytes, &exclude)?;
 
         if version_dir.is_dir() {
-            fs::remove_dir_all(&version_dir).context("removing existing sqlite3 source")?;
+            fs::remove_dir_all(&version_dir).context(Message::RemovingSource)?;
         }
 
-        fs::rename(&work_dir, &version_dir).context("renaming sqlite3 source directory")?;
+        fs::rename(&work_dir, &version_dir).context(Message::RenamingSource)?;
 
         cmd!(in version_dir, Path::new("./configure"));
         cmd!(in version_dir, "make", "clean");
@@ -225,14 +224,14 @@ async fn entry(opts: &Opts) -> Result<()> {
         let source_dir = sys_root.join("source");
 
         if !source_dir.is_dir() {
-            fs::create_dir(&source_dir).context("creating source directory")?;
+            fs::create_dir(&source_dir).context(Message::CreatingSourceDirectory)?;
         }
 
         for name in files {
             println!("Copying {name}");
 
             fs::copy(version_dir.join(name), source_dir.join(name))
-                .with_context(|| format!("copying {}", name))?;
+                .with_context(|| Message::Copying((*name).to_owned()))?;
         }
 
         Ok(())
@@ -275,9 +274,10 @@ async fn entry(opts: &Opts) -> Result<()> {
     }
 
     builder
-        .generate()?
+        .generate()
+        .context(Message::GeneratingBindings)?
         .write_to_file(sys_root.join("src/base.rs"))
-        .context("generating bindings")?;
+        .context(Message::GeneratingBindings)?;
 
     let build_rs = sys_root.join("build.rs");
     let cargo_toml = sys_root.join("Cargo.toml");
@@ -289,11 +289,11 @@ async fn entry(opts: &Opts) -> Result<()> {
             "/// Updated automatically. DO NOT TOUCH.\nconst SQLITE_VERSION: &str = \"{minimum}\";"
         ),
     )
-    .with_context(|| anyhow!("updating {}", build_rs.display()))?;
+    .with_context(|| Message::Updating(build_rs.clone()))?;
 
     println!("Updating Cargo.toml metadata version to {bundled}");
     replace_version_in(&cargo_toml, &bundled)
-        .with_context(|| anyhow!("updating {}", cargo_toml.display()))?;
+        .with_context(|| Message::Updating(cargo_toml.clone()))?;
 
     cmd!(in ".", "cargo", "check", "-p", "sqll", "--features", "bundled");
     Ok(())
@@ -309,27 +309,22 @@ async fn download_latest_version(
         name: String,
     }
 
-    let mut request = Request::new(Method::GET, API_TAGS.parse()?);
+    let client = Client::builder().build().context(Message::BuildingClient)?;
 
-    request.headers_mut().insert(
-        header::USER_AGENT,
-        header::HeaderValue::from_static(USER_AGENT),
-    );
-
-    let resp = Client::builder()
-        .build()?
-        .execute(request)
+    let resp = client
+        .get(API_TAGS)
+        .header(header::USER_AGENT, USER_AGENT)
+        .send()
         .await
-        .context("downloading latest release")?;
+        .context(Message::DownloadingRelease)?;
 
-    ensure!(
-        resp.status().is_success(),
-        "failed to download latest release: {}: {}",
-        resp.status(),
-        resp.text().await.unwrap_or_default()
-    );
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(Message::ReleaseStatus { status, body }.into());
+    }
 
-    let tags: Vec<Tag> = resp.json().await.context("parsing latest release")?;
+    let tags: Vec<Tag> = resp.json().await.context(Message::ParsingRelease)?;
 
     let mut versions = Vec::new();
 
@@ -359,7 +354,7 @@ fn parse_versions(versions: &str) -> Result<(Version, Version)> {
         }
 
         let Some((key, value)) = line.split_once(":") else {
-            return Err(anyhow!("missing ':' separator"));
+            return Err(Message::MissingSeparator.into());
         };
 
         let key = key.trim();
@@ -368,32 +363,32 @@ fn parse_versions(versions: &str) -> Result<(Version, Version)> {
         let out = match key {
             "minimum" => &mut minimum,
             "bundled" => &mut bundled,
-            _ => return Err(anyhow!("unknown key {key}")),
+            _ => return Err(Message::UnknownKey(key.to_owned()).into()),
         };
 
         *out = Some(value);
     }
 
-    let minimum = minimum.context("missing minimum version")?;
-    let bundled = bundled.context("missing bundled version")?;
+    let minimum = minimum.context(Message::MissingMinimumVersion)?;
+    let bundled = bundled.context(Message::MissingBundledVersion)?;
 
-    let minimum =
-        Version::parse(minimum).with_context(|| anyhow!("invalid minimum version {minimum}"))?;
+    let minimum = Version::parse(minimum)
+        .with_context(|| Message::InvalidMinimumVersion(minimum.to_owned()))?;
 
-    let bundled =
-        Version::parse(bundled).with_context(|| anyhow!("invalid bundled version {bundled}"))?;
+    let bundled = Version::parse(bundled)
+        .with_context(|| Message::InvalidBundledVersion(bundled.to_owned()))?;
 
     Ok((minimum, bundled))
 }
 
-fn extract_archive(out: &Path, data: &[u8], exclude: &RegexSet) -> Result<(), anyhow::Error> {
-    let mut archive = ZipArchive::new(Cursor::new(data)).context("reading sqlite3 zip archive")?;
+fn extract_archive(out: &Path, data: &[u8], exclude: &RegexSet) -> Result<()> {
+    let mut archive = ZipArchive::new(Cursor::new(data)).context(Message::ReadingArchive)?;
     let mut contents = Vec::new();
 
     'outer: for i in 0..archive.len() {
-        let mut file = archive.by_index(i)?;
+        let mut file = archive.by_index(i).context(Message::ReadingArchive)?;
 
-        let name = file.name()?.into_owned();
+        let name = file.name().context(Message::ReadingArchive)?.into_owned();
         let name = RelativePath::new(&name);
         let mut it = name.components();
         it.next();
@@ -425,16 +420,17 @@ fn extract_archive(out: &Path, data: &[u8], exclude: &RegexSet) -> Result<(), an
         if file.is_dir() {
             if !out_path.is_dir() {
                 fs::create_dir_all(&out_path)
-                    .with_context(|| format!("creating {}", out_path.display()))?;
+                    .with_context(|| Message::Creating(out_path.clone()))?;
             }
 
             continue;
         }
 
         contents.clear();
-        file.read_to_end(&mut contents)?;
+        file.read_to_end(&mut contents)
+            .context(Message::ReadingArchive)?;
 
-        let f = File::create_new(&out_path)?;
+        let f = File::create_new(&out_path).with_context(|| Message::Creating(out_path.clone()))?;
 
         #[cfg(unix)]
         if let Some(m) = file.unix_mode() {
@@ -444,11 +440,10 @@ fn extract_archive(out: &Path, data: &[u8], exclude: &RegexSet) -> Result<(), an
             let p = Permissions::from_mode(m);
 
             f.set_permissions(p)
-                .with_context(|| format!("setting permissions on {}", out_path.display()))?;
+                .with_context(|| Message::SettingPermissions(out_path.clone()))?;
         }
 
-        fs::write(&out_path, &contents)
-            .with_context(|| format!("writing {}", out_path.display()))?;
+        fs::write(&out_path, &contents).with_context(|| Message::Writing(out_path.clone()))?;
     }
 
     Ok(())
@@ -460,23 +455,25 @@ fn replace_in_path(
     replacement: impl AsRef<str>,
 ) -> Result<()> {
     let contents =
-        fs::read_to_string(build_rs).with_context(|| format!("reading {}", build_rs.display()))?;
+        fs::read_to_string(build_rs).with_context(|| Message::Reading(build_rs.to_path_buf()))?;
 
-    let re = Regex::new(pat.as_ref())?;
+    let re = Regex::new(pat.as_ref())
+        .with_context(|| Message::ParsingPattern(pat.as_ref().to_owned()))?;
 
     let new_contents = re.replace_all(&contents, replacement.as_ref());
 
     fs::write(build_rs, new_contents.as_bytes())
-        .with_context(|| format!("writing {}", build_rs.display()))?;
+        .with_context(|| Message::Writing(build_rs.to_path_buf()))?;
 
     Ok(())
 }
 
 fn replace_version_in(cargo_toml: &Path, version: &Version) -> Result<()> {
     let contents = fs::read_to_string(cargo_toml)
-        .with_context(|| format!("reading {}", cargo_toml.display()))?;
+        .with_context(|| Message::Reading(cargo_toml.to_path_buf()))?;
 
-    let re = Regex::new(r#"(?m)^version = "([^"+]+)(\+[^\n"]*)?""#)?;
+    let re = Regex::new(r#"(?m)^version = "([^"+]+)(\+[^\n"]*)?""#)
+        .context(Message::ParsingVersionPattern)?;
 
     let new_contents = re.replace_all(&contents, |caps: &Captures| {
         let base = caps.get(1).unwrap().as_str();
@@ -484,7 +481,7 @@ fn replace_version_in(cargo_toml: &Path, version: &Version) -> Result<()> {
     });
 
     fs::write(cargo_toml, new_contents.as_bytes())
-        .with_context(|| format!("writing {}", cargo_toml.display()))?;
+        .with_context(|| Message::Writing(cargo_toml.to_path_buf()))?;
 
     Ok(())
 }

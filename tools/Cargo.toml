@@ -4,7 +4,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-anyhow = "1.0"
+because = "0.2.2"
 bindgen = "0.73.2"
 clap = { version = "4.5.53", features = ["derive"] }
 regex = "1.12.2"
