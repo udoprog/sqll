@@ -32,8 +32,20 @@ struct Write {
     increment: TypedStatement<(), ()>,
 }
 
-fn setup(concurrency: usize) -> Result<(TempDir, Arc<Pool<Read, Write>>)> {
-    setup_with(concurrency, OpenOptions::new())
+fn setup_in_memory(concurrency: usize) -> Result<Arc<Pool<Read, Write>>> {
+    setup_in_memory_with(concurrency, OpenOptions::new())
+}
+
+fn setup_in_memory_with(
+    concurrency: usize,
+    options: OpenOptions,
+) -> Result<Arc<Pool<Read, Write>>> {
+    let pool = PoolBuilder::new(options, concurrency)
+        .with_write_setup(|c: &mut sqll::Connection| {
+            c.execute("CREATE TABLE counter (n INTEGER NOT NULL); INSERT INTO counter VALUES (0);")
+        })
+        .open_in_memory::<Read, Write>()?;
+    Ok(Arc::new(pool))
 }
 
 /// A pool in WAL mode, where readers can proceed during a write.
@@ -83,7 +95,7 @@ fn read(guard: &mut Read) -> Result<i64> {
 async fn shared_guards_are_concurrent() -> Result<()> {
     const CONCURRENCY: usize = 4;
 
-    let (_dir, pool) = setup(CONCURRENCY)?;
+    let pool = setup_in_memory(CONCURRENCY)?;
     let barrier = Arc::new(Barrier::new(CONCURRENCY));
     let mut tasks = Vec::new();
 
@@ -250,7 +262,7 @@ async fn exclusive_guards_exclude() -> Result<()> {
 async fn shared_and_exclusive_all_guards() -> Result<()> {
     // Fewer read connections than tasks so guards contend and slots are
     // reused.
-    let (_dir, pool) = setup(2)?;
+    let pool = setup_in_memory(2)?;
     contend(pool, true).await
 }
 
@@ -378,18 +390,14 @@ fn collect(stmt: &mut SendStatement, value: impl sqll::Bind) -> Result<Vec<Strin
 /// to the connection handle.
 #[tokio::test]
 async fn pooled_statements_rebind_limit_and_like() -> Result<()> {
-    let dir = TempDir::new()?;
-    let path = dir.path().join("people.db");
-
-    {
-        let c = OpenOptions::new().create().read_write().open(&path)?;
-        c.execute(
-            "CREATE TABLE people (id TEXT NOT NULL);
-             INSERT INTO people VALUES ('alice'), ('alex'), ('bob'), ('carol');",
-        )?;
-    }
-
-    let pool = PoolBuilder::new(OpenOptions::new(), 2).open::<PeopleRead, PeopleWrite>(&path)?;
+    let pool = PoolBuilder::new(OpenOptions::new(), 2)
+        .with_write_setup(|c: &mut sqll::Connection| {
+            c.execute(
+                "CREATE TABLE people (id TEXT NOT NULL);
+                 INSERT INTO people VALUES ('alice'), ('alex'), ('bob'), ('carol');",
+            )
+        })
+        .open_in_memory::<PeopleRead, PeopleWrite>()?;
     let pool = Arc::new(pool);
 
     for _ in 0..2 {
@@ -434,7 +442,7 @@ fn prepared_statements_outlive_their_connection() -> Result<()> {
 /// side is read-only, and the write side reports changes from its statements.
 #[tokio::test]
 async fn guards_expose_their_connection() -> Result<()> {
-    let (_dir, pool) = setup(2)?;
+    let pool = setup_in_memory(2)?;
 
     {
         let mut guard = within(pool.exclusive()).await??;
@@ -468,7 +476,7 @@ async fn guards_expose_their_connection() -> Result<()> {
 /// panic, leaving the guard's connection usable.
 #[tokio::test]
 async fn exclusive_transaction() -> Result<()> {
-    let (_dir, pool) = setup(1)?;
+    let pool = setup_in_memory(1)?;
 
     let mut guard = within(pool.exclusive()).await??;
 
@@ -505,7 +513,7 @@ async fn exclusive_transaction() -> Result<()> {
 /// statements and the connection.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn helpers_reach_statements_and_connection() -> Result<()> {
-    let (_dir, pool) = setup(2)?;
+    let pool = setup_in_memory(2)?;
 
     let changes = within(pool.write(|w| -> Result<_> {
         w.increment.execute(())?;
@@ -540,7 +548,7 @@ async fn helpers_reach_statements_and_connection() -> Result<()> {
 /// The closure runs on a blocking thread, not on the runtime's worker.
 #[tokio::test]
 async fn helpers_run_on_a_blocking_thread() -> Result<()> {
-    let (_dir, pool) = setup(1)?;
+    let pool = setup_in_memory(1)?;
     let worker = std::thread::current().id();
 
     let reader = within(pool.read(|_| std::thread::current().id())).await??;
@@ -554,7 +562,7 @@ async fn helpers_run_on_a_blocking_thread() -> Result<()> {
 /// the pool stays usable.
 #[tokio::test]
 async fn helpers_turn_panics_into_errors() -> Result<()> {
-    let (_dir, pool) = setup(1)?;
+    let pool = setup_in_memory(1)?;
 
     let error = within(pool.read(|_| -> i64 { panic!("read boom") }))
         .await?
@@ -651,5 +659,79 @@ async fn helpers_contend() -> Result<()> {
 
     assert_eq!(writes, TASKS * ROUNDS / 4);
     assert_eq!(within(pool.read(|r| read(r))).await??? as usize, writes);
+    Ok(())
+}
+
+/// A write through an in-memory pool is seen by every one of its readers.
+#[tokio::test]
+async fn in_memory_writes_are_visible_to_reads() -> Result<()> {
+    const CONCURRENCY: usize = 3;
+
+    let pool = setup_in_memory(CONCURRENCY)?;
+
+    within(pool.write(|w| w.increment.execute(()))).await???;
+
+    // Hold every read connection at once, so each one is checked.
+    let mut guards = Vec::new();
+
+    for _ in 0..CONCURRENCY {
+        guards.push(within(pool.shared()).await??);
+    }
+
+    for guard in &mut guards {
+        assert_eq!(read(guard)?, 1);
+    }
+
+    Ok(())
+}
+
+/// Two pools opened in memory each have their own database.
+#[tokio::test]
+async fn in_memory_pools_are_isolated() -> Result<()> {
+    let a = setup_in_memory(2)?;
+    let b = setup_in_memory(2)?;
+
+    within(a.write(|w| w.increment.execute(()))).await???;
+    within(a.write(|w| w.increment.execute(()))).await???;
+    within(b.write(|w| w.increment.execute(()))).await???;
+
+    assert_eq!(within(a.read(|r| read(r))).await???, 2);
+    assert_eq!(within(b.read(|r| read(r))).await???, 1);
+    Ok(())
+}
+
+/// The in-memory database uses rollback-journal locking: a read fails while
+/// the writer holds a write transaction, and with a busy timeout it waits for
+/// the commit instead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_memory_reads_wait_for_writes_with_busy_timeout() -> Result<()> {
+    let pool = setup_in_memory(1)?;
+
+    {
+        let w = within(pool.exclusive()).await??;
+        w.connection().execute("BEGIN IMMEDIATE")?;
+        let mut r = within(pool.shared()).await??;
+        assert!(read(&mut r).is_err());
+        w.connection().execute("ROLLBACK")?;
+        assert_eq!(read(&mut r)?, 0);
+    }
+
+    let mut options = OpenOptions::new();
+    options.busy_timeout(Duration::from_secs(10));
+    let pool = setup_in_memory_with(1, options)?;
+
+    let mut w = within(pool.exclusive()).await??;
+    w.connection().execute("BEGIN IMMEDIATE")?;
+    w.increment.execute(())?;
+
+    let reader = task::spawn({
+        let pool = pool.clone();
+        async move { pool.read(|r| read(r)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    w.connection().execute("COMMIT")?;
+    drop(w);
+
+    assert_eq!(within(reader).await????, 1);
     Ok(())
 }

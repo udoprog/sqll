@@ -7,8 +7,8 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use alloc::boxed::Box;
-#[cfg(feature = "std")]
 use alloc::ffi::CString;
+use alloc::format;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
@@ -328,6 +328,85 @@ where
         )
     }
 
+    /// Build the pool over a fresh, private in-memory database shared by all of
+    /// its connections, without touching the filesystem.
+    ///
+    /// Every call creates a new database, which is isolated from every other
+    /// pool, so tests running in parallel in one process don't see each other's
+    /// data. The database lives for as long as the pool's connections are open
+    /// and is freed together with the pool.
+    ///
+    /// This uses SQLite's `memdb` VFS, opening a URI of the form
+    /// `file:/sqll-pool-<n>?vfs=memdb` with a process-unique `<n>`. The `create`
+    /// and `uri` flags are always set, so the caller need not set them.
+    ///
+    /// The `memdb` VFS has no WAL and locks the whole database, so reads and
+    /// writes exclude each other: a read fails with `SQLITE_BUSY` while the
+    /// write connection holds a write transaction, and a write fails while a
+    /// read statement is in progress. Set a [`busy_timeout`] in the
+    /// [`OpenOptions`] given to the builder to have them wait for each other
+    /// instead.
+    ///
+    /// [`busy_timeout`]: OpenOptions::busy_timeout
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use sqll::{OpenOptions, PoolBuilder, SendStatement, Statements};
+    ///
+    /// #[derive(Statements)]
+    /// #[sql(read_only)]
+    /// struct Read {
+    ///     #[sql = "SELECT COUNT(*) FROM users"]
+    ///     count: SendStatement,
+    /// }
+    ///
+    /// #[derive(Statements)]
+    /// struct Write {
+    ///     #[sql = "INSERT INTO users (name) VALUES (?)"]
+    ///     insert: SendStatement,
+    /// }
+    ///
+    /// # #[tokio::main(flavor = "current_thread")]
+    /// # async fn main() -> anyhow::Result<()> {
+    /// let pool = PoolBuilder::new(OpenOptions::new(), 4)
+    ///     .with_write_setup(|c: &mut sqll::Connection| c.execute("CREATE TABLE users (name TEXT)"))
+    ///     .open_in_memory::<Read, Write>()?;
+    /// let pool = Arc::new(pool);
+    ///
+    /// pool.write(|w| w.insert.execute("Alice")).await??;
+    /// let count = pool.read(|r| r.count.next::<i64>()).await??;
+    /// assert_eq!(count, Some(1));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn open_in_memory<R, W>(self) -> Result<Pool<R, W>, PoolError>
+    where
+        R: IsReadOnly,
+        W: Statements,
+    {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+
+        let Ok(name) = CString::new(format!("file:/sqll-pool-{n}?vfs=memdb")) else {
+            return Err(PoolError::from(ErrorKind::NulByteInName));
+        };
+
+        let mut open_options = self.open_options;
+        open_options.create().uri();
+
+        Pool::new_c_str(
+            open_options,
+            &name,
+            self.read_concurrency,
+            self.write_builder,
+            self.read_builder,
+        )
+    }
+
     /// Build the pool with the specified path as a C string.
     ///
     /// See [`Pool::new_c_str`] for more details and examples.
@@ -491,6 +570,7 @@ pub(crate) enum ErrorKind {
     NotUtf8Path,
     #[cfg(feature = "std")]
     NulByteInPath,
+    NulByteInName,
     Open(SqllError),
     BuildWriteConnection(SqllError),
     BuildReadConnection(usize, SqllError),
@@ -524,6 +604,7 @@ impl fmt::Display for ErrorKind {
             Self::NotUtf8Path => write!(f, "path is not valid UTF-8"),
             #[cfg(feature = "std")]
             Self::NulByteInPath => write!(f, "path contains a nul byte"),
+            Self::NulByteInName => write!(f, "in-memory database name is malformed"),
             Self::Open(_) => write!(f, "opening connection"),
             Self::BuildWriteConnection(_) => write!(f, "building write connection"),
             Self::BuildReadConnection(index, _) => write!(f, "building read connection #{index}"),
@@ -871,7 +952,9 @@ where
     /// specified path. This database must be a filesystem database, since
     /// SQLite otherwise has no way of coordinating access, so specifying
     /// `:memory:` or a URI with `mode=memory` while it won't cause any error
-    /// will result in every instance having their own private database.
+    /// will result in every instance having their own private database. Use
+    /// [`PoolBuilder::open_in_memory`] for an in-memory database shared by all
+    /// of the pool's connections.
     ///
     /// Note that the statements of `R` and `W` are prepared eagerly here, so any
     /// table they reference must exist by the time they are prepared. The
