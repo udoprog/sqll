@@ -260,6 +260,22 @@ impl Statement {
         }
     }
 
+    /// Construct a statement from a raw pointer prepared on the connection
+    /// `handle` owns.
+    #[cfg(all(feature = "pool", feature = "typed"))]
+    #[inline]
+    pub(crate) fn from_handle(
+        raw: NonNull<ffi::sqlite3_stmt>,
+        handle: HandleRef,
+        is_thread_safe: bool,
+    ) -> Statement {
+        Statement {
+            raw,
+            _handle: handle,
+            is_thread_safe,
+        }
+    }
+
     /// Return the raw pointer.
     #[inline]
     pub(super) fn as_ptr(&self) -> *mut ffi::sqlite3_stmt {

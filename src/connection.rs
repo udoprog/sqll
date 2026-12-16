@@ -152,7 +152,7 @@ pub(crate) type HandleRef = Handle;
 /// # Thread safety
 ///
 /// `Handle` is `Send` and `Sync` (see the impls below), so that `Arc<Handle>`
-/// is too. That grants nothing on its own: `Handle` exposes no operation
+/// is too. That grants nothing on its own: `Handle` exposes no safe operation
 /// through `&Handle`, and the types holding it keep their own raw pointers,
 /// which are neither `Send` nor `Sync`. They opt in by hand, [`Connection`]
 /// under the `threadsafe` feature, and [`SendConnection`] and
@@ -172,6 +172,9 @@ pub(crate) type HandleRef = Handle;
 ///   every threading mode, since nothing else is using the connection. The
 ///   closure is `Send` (required by [`Connection::busy_handler`]), so freeing
 ///   it on another thread is sound.
+/// * [`prepare_persistent`] prepares a statement through a shared handle. It
+///   is unsafe with the same contract as [`Statement::into_send`], since it
+///   uses the connection like any statement on it does.
 /// * `busy_callback` is only accessed through `&mut Connection` and by `Drop`.
 ///   A `Connection` is not `Clone`, so there is exactly one per `Handle`, and
 ///   `&mut Connection` is exclusive access to the field. Statements never touch
@@ -192,9 +195,9 @@ pub(crate) struct Handle {
 // handler closure it frees is `Send`. See "Thread safety" on `Handle`.
 unsafe impl Send for Handle {}
 
-// SAFETY: There is no operation on `&Handle`: its fields are private to this
-// module and only read through `&mut Connection` or in `Drop`. See "Thread
-// safety" on `Handle`.
+// SAFETY: There is no safe operation on `&Handle`: its fields are private to
+// this module and only read through `&mut Connection`, in `Drop` or by the
+// unsafe `prepare_persistent`. See "Thread safety" on `Handle`.
 unsafe impl Sync for Handle {}
 
 impl Drop for Handle {
@@ -209,6 +212,139 @@ impl Drop for Handle {
         debug_assert_eq!(code, ffi::SQLITE_OK);
         // `busy_callback` is dropped after this, once SQLite can no longer
         // call it.
+    }
+}
+
+/// Prepare a persistent statement on the connection `handle` owns, for a
+/// statement which outlives the borrow of its [`Connection`].
+///
+/// # Safety
+///
+/// The caller must use the connection according to its threading mode, as
+/// [`Statement::into_send`] requires: unless the connection is thread safe, the
+/// statement is not prepared concurrently with any other use of the connection.
+#[cfg(all(feature = "pool", feature = "typed"))]
+pub(crate) unsafe fn prepare_persistent(
+    handle: &HandleRef,
+    stmt: &str,
+    is_thread_safe: bool,
+) -> Result<Statement> {
+    // SAFETY: The handle keeps the connection open, and the caller upholds its
+    // threading mode.
+    unsafe {
+        prepare_on(handle.raw, stmt.as_bytes(), Prepare::PERSISTENT, |raw| {
+            Statement::from_handle(raw, handle.clone(), is_thread_safe)
+        })
+    }
+}
+
+/// Prepare a single statement on `db`, wrapping the raw statement with `new`.
+///
+/// # Safety
+///
+/// `db` must be an open connection, used according to its threading mode.
+unsafe fn prepare_on(
+    db: NonNull<ffi::sqlite3>,
+    stmt: &[u8],
+    flags: Prepare,
+    new: impl FnOnce(NonNull<ffi::sqlite3_stmt>) -> Statement,
+) -> Result<Statement> {
+    unsafe {
+        let mut raw = MaybeUninit::uninit();
+        let mut rest = MaybeUninit::uninit();
+
+        let ptr = stmt.as_ptr().cast();
+        let len = i32::try_from(stmt.len()).unwrap_or(i32::MAX);
+
+        let code = ffi::sqlite3_prepare_v3(
+            db.as_ptr(),
+            ptr,
+            len,
+            flags.0,
+            raw.as_mut_ptr(),
+            rest.as_mut_ptr(),
+        );
+
+        if code != ffi::SQLITE_OK {
+            return Err(Error::new(
+                Code::new(code),
+                c_to_error_text(ffi::sqlite3_errmsg(db.as_ptr())),
+            ));
+        }
+
+        // SQLite returns a NULL statement with SQLITE_OK when the input
+        // only contains whitespace or comments.
+        let Some(raw) = NonNull::new(raw.assume_init()) else {
+            return Err(Error::new(Code::MISUSE, "empty statement"));
+        };
+
+        // Construct the statement first so that it is finalized if we
+        // return early below.
+        let statement = new(raw);
+
+        let rest = rest.assume_init();
+        let o = rest.offset_from_unsigned(ptr);
+
+        if !is_empty_tail(db, stmt.get(o..).unwrap_or_default()) {
+            return Err(Error::new(
+                Code::MISUSE,
+                "multiple statements in a single prepare are not allowed",
+            ));
+        }
+
+        Ok(statement)
+    }
+}
+
+/// Test if the remaining tail of a prepared statement only consists of empty
+/// statements, like whitespace, comments and semicolons.
+///
+/// # Safety
+///
+/// `db` must be an open connection, used according to its threading mode.
+unsafe fn is_empty_tail(db: NonNull<ffi::sqlite3>, tail: &[u8]) -> bool {
+    unsafe {
+        let mut ptr = tail.as_ptr().cast();
+        let mut len = tail.len();
+
+        while len > 0 {
+            let mut raw = MaybeUninit::uninit();
+            let mut rest = MaybeUninit::uninit();
+
+            let l = i32::try_from(len).unwrap_or(i32::MAX);
+
+            let code = ffi::sqlite3_prepare_v3(
+                db.as_ptr(),
+                ptr,
+                l,
+                0,
+                raw.as_mut_ptr(),
+                rest.as_mut_ptr(),
+            );
+
+            // Anything which fails to prepare is not empty.
+            if code != ffi::SQLITE_OK {
+                return false;
+            }
+
+            if let Some(raw) = NonNull::new(raw.assume_init()) {
+                ffi::sqlite3_finalize(raw.as_ptr());
+                return false;
+            }
+
+            let rest = rest.assume_init();
+            let o = rest.offset_from_unsigned(ptr);
+
+            // Guard against making no progress.
+            if o == 0 {
+                return false;
+            }
+
+            len -= o.min(len);
+            ptr = rest;
+        }
+
+        true
     }
 }
 
@@ -854,95 +990,9 @@ impl Connection {
     }
 
     fn prepare_raw(&self, stmt: &[u8], flags: Prepare) -> Result<Statement> {
-        unsafe {
-            let mut raw = MaybeUninit::uninit();
-            let mut rest = MaybeUninit::uninit();
-
-            let ptr = stmt.as_ptr().cast();
-            let len = i32::try_from(stmt.len()).unwrap_or(i32::MAX);
-
-            sqlite3_try! {
-                self,
-                ffi::sqlite3_prepare_v3(
-                    self.raw.as_ptr(),
-                    ptr,
-                    len,
-                    flags.0,
-                    raw.as_mut_ptr(),
-                    rest.as_mut_ptr(),
-                )
-            };
-
-            // SQLite returns a NULL statement with SQLITE_OK when the input
-            // only contains whitespace or comments.
-            let Some(raw) = NonNull::new(raw.assume_init()) else {
-                return Err(Error::new(Code::MISUSE, "empty statement"));
-            };
-
-            // Construct the statement first so that it is finalized if we
-            // return early below.
-            let statement = Statement::from_raw(raw, self);
-
-            let rest = rest.assume_init();
-            let o = rest.offset_from_unsigned(ptr);
-
-            if !self.is_empty_tail(&stmt[o.min(stmt.len())..]) {
-                return Err(Error::new(
-                    Code::MISUSE,
-                    "multiple statements in a single prepare are not allowed",
-                ));
-            }
-
-            Ok(statement)
-        }
-    }
-
-    /// Test if the remaining tail of a prepared statement only consists of
-    /// empty statements, like whitespace, comments and semicolons.
-    fn is_empty_tail(&self, tail: &[u8]) -> bool {
-        unsafe {
-            let mut ptr = tail.as_ptr().cast();
-            let mut len = tail.len();
-
-            while len > 0 {
-                let mut raw = MaybeUninit::uninit();
-                let mut rest = MaybeUninit::uninit();
-
-                let l = i32::try_from(len).unwrap_or(i32::MAX);
-
-                let code = ffi::sqlite3_prepare_v3(
-                    self.raw.as_ptr(),
-                    ptr,
-                    l,
-                    0,
-                    raw.as_mut_ptr(),
-                    rest.as_mut_ptr(),
-                );
-
-                // Anything which fails to prepare is not empty.
-                if code != ffi::SQLITE_OK {
-                    return false;
-                }
-
-                if let Some(raw) = NonNull::new(raw.assume_init()) {
-                    ffi::sqlite3_finalize(raw.as_ptr());
-                    return false;
-                }
-
-                let rest = rest.assume_init();
-                let o = rest.offset_from_unsigned(ptr);
-
-                // Guard against making no progress.
-                if o == 0 {
-                    return false;
-                }
-
-                len -= o.min(len);
-                ptr = rest;
-            }
-
-            true
-        }
+        // SAFETY: `self.raw` is live for as long as `self` is, and the
+        // statement is wrapped so that it holds on to the connection.
+        unsafe { prepare_on(self.raw, stmt, flags, |raw| Statement::from_raw(raw, self)) }
     }
 
     /// Return the number of rows inserted, updated, or deleted by the most

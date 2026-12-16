@@ -46,6 +46,16 @@ required-features = ["pool"]
 name = "statement_benches"
 harness = false
 
+[[bench]]
+name = "statements_open"
+harness = false
+required-features = ["pool", "derive", "typed"]
+
+[[bench]]
+name = "typed_execute"
+harness = false
+required-features = ["pool", "derive", "typed"]
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]

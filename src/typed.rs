@@ -8,7 +8,14 @@ use core::iter::FusedIterator;
 use core::marker::PhantomData;
 use core::mem::ManuallyDrop;
 
-use crate::{Bind, Error, Row, SendStatement, TypedRow};
+#[cfg(feature = "pool")]
+use alloc::boxed::Box;
+
+#[cfg(feature = "pool")]
+use crate::__private::Member;
+#[cfg(feature = "pool")]
+use crate::connection::HandleRef;
+use crate::{Bind, Code, Error, Row, SendStatement, TypedRow};
 
 /// A typed wrapper around [`SendStatement`] that encodes the expected bind
 /// parameter and column counts in the type system. This allows for ahead of
@@ -84,11 +91,43 @@ use crate::{Bind, Error, Row, SendStatement, TypedRow};
 /// Bind parameters can always be borrowed regardless of how they are declared,
 /// since only their count is checked.
 ///
+/// In a collection marked [`#[sql(lazy)]`][lazy] the statement is prepared the
+/// first time it is used instead of when the collection is built.
+///
 /// [`Ref`]: crate::Ref
 /// [marker]: derive@crate::Row#sqlmarker--
+/// [lazy]: derive@crate::Statements#lazy-preparation
 pub struct TypedStatement<I, O> {
-    inner: SendStatement,
+    /// The prepared statement, `None` until a lazy statement is first used.
+    inner: Option<SendStatement>,
+    /// Boxed, so that a statement which is prepared eagerly stays small.
+    #[cfg(feature = "pool")]
+    lazy: Option<Box<Lazy>>,
     _marker: PhantomData<(I, O)>,
+}
+
+impl<I, O> TypedStatement<I, O> {
+    #[inline]
+    fn statement(&mut self) -> Result<&mut SendStatement, Error> {
+        match self.inner {
+            Some(ref mut stmt) => Ok(stmt),
+            None => self.prepare_lazy(),
+        }
+    }
+
+    #[cold]
+    fn prepare_lazy(&mut self) -> Result<&mut SendStatement, Error> {
+        #[cfg(feature = "pool")]
+        if let Some(lazy) = &self.lazy {
+            let stmt = lazy
+                .prepare()
+                .map_err(|error| error.into_error(lazy.member))?;
+            self.lazy = None;
+            return Ok(self.inner.insert(stmt));
+        }
+
+        Err(Error::new(Code::MISUSE, "statement is not prepared"))
+    }
 }
 
 impl<O> TypedStatement<(), O> {
@@ -168,7 +207,7 @@ where
             );
         }
 
-        self.inner.execute(bind)
+        self.statement()?.execute(bind)
     }
 }
 
@@ -258,10 +297,11 @@ where
             );
         }
 
-        self.inner.reset()?;
-        self.inner.bind(bind)?;
+        let stmt = self.statement()?;
+        stmt.reset()?;
+        stmt.bind(bind)?;
         Ok(BoundStatement {
-            stmt: &mut self.inner,
+            stmt,
             done: false,
             _marker: PhantomData,
         })
@@ -314,30 +354,192 @@ where
     type Error = TryFromSendStatementError;
 
     fn try_from(inner: SendStatement) -> Result<Self, TryFromSendStatementError> {
-        if inner.bind_parameter_count() != I::COUNT as i32 {
-            return Err(TryFromSendStatementError {
-                kind: TryFromSendStatementErrorKind::BindParameterCount {
-                    expected: I::COUNT as i32,
-                    actual: inner.bind_parameter_count(),
-                },
-            });
+        check_counts(&inner, Counts::of::<I, O>())?;
+
+        Ok(Self {
+            inner: Some(inner),
+            #[cfg(feature = "pool")]
+            lazy: None,
+            _marker: PhantomData,
+        })
+    }
+}
+
+/// The bind parameter and column counts a [`TypedStatement`] expects.
+#[derive(Clone, Copy)]
+struct Counts {
+    bind: i32,
+    columns: i32,
+}
+
+impl Counts {
+    #[inline]
+    fn of<I, O>() -> Self
+    where
+        I: Bind,
+        O: TypedRow,
+    {
+        Self {
+            bind: I::COUNT as i32,
+            columns: <O::Row<'_> as Row<'_>>::COUNT as i32,
+        }
+    }
+}
+
+fn check_counts(stmt: &SendStatement, counts: Counts) -> Result<(), TryFromSendStatementError> {
+    if stmt.bind_parameter_count() != counts.bind {
+        return Err(TryFromSendStatementError {
+            kind: TryFromSendStatementErrorKind::BindParameterCount {
+                expected: counts.bind,
+                actual: stmt.bind_parameter_count(),
+            },
+        });
+    }
+
+    if stmt.column_count() != counts.columns {
+        return Err(TryFromSendStatementError {
+            kind: TryFromSendStatementErrorKind::ColumnCount {
+                expected: counts.columns,
+                actual: stmt.column_count(),
+            },
+        });
+    }
+
+    Ok(())
+}
+
+/// What a lazy [`TypedStatement`] needs to prepare itself on first use.
+#[cfg(feature = "pool")]
+struct Lazy {
+    handle: HandleRef,
+    query: &'static str,
+    member: Member,
+    read_only: bool,
+    is_thread_safe: bool,
+    counts: Counts,
+}
+
+#[cfg(feature = "pool")]
+impl Lazy {
+    /// Prepare the statement, with the same checks as building it eagerly.
+    fn prepare(&self) -> Result<SendStatement, LazyError> {
+        // SAFETY: Only thread safe connections are prepared lazily, checked
+        // when this was built. Preparing goes through the `TypedStatement`
+        // which owns this, so the connection is used like it is by any of its
+        // statements, which is what `SendStatement` already relies on.
+        let stmt = unsafe {
+            crate::connection::prepare_persistent(&self.handle, self.query, self.is_thread_safe)
+        };
+
+        let stmt = stmt.map_err(LazyError::Prepare)?;
+        // SAFETY: As above, this is what the `Statements` derive does with
+        // every statement it prepares.
+        let stmt = unsafe { stmt.into_send() }.map_err(LazyError::NotThreadSafe)?;
+
+        if self.read_only && !stmt.is_read_only() {
+            return Err(LazyError::NotReadOnly);
         }
 
-        let column_count = <O::Row<'_> as Row<'_>>::COUNT as i32;
+        check_counts(&stmt, self.counts).map_err(LazyError::Build)?;
+        Ok(stmt)
+    }
+}
 
-        if inner.column_count() != column_count {
-            return Err(TryFromSendStatementError {
-                kind: TryFromSendStatementErrorKind::ColumnCount {
-                    expected: column_count,
-                    actual: inner.column_count(),
-                },
-            });
+#[cfg(feature = "pool")]
+enum LazyError {
+    Prepare(Error),
+    NotThreadSafe(crate::NotThreadSafe),
+    NotReadOnly,
+    Build(TryFromSendStatementError),
+}
+
+#[cfg(feature = "pool")]
+impl LazyError {
+    fn into_error(self, member: Member) -> Error {
+        let error = match self {
+            Self::Prepare(error) => error,
+            Self::NotThreadSafe(error) => Error::new(Code::MISUSE, error),
+            Self::NotReadOnly => Error::new(Code::MISUSE, "statement is not read-only"),
+            Self::Build(error) => Error::new(Code::MISUSE, error),
+        };
+
+        match member {
+            Member::Field(name) => error.with_field(name),
+            Member::Index(..) => error,
+        }
+    }
+
+    fn into_pool_error(self, member: Member) -> crate::PoolError {
+        use crate::PoolError;
+
+        match (self, member) {
+            (Self::Prepare(e), Member::Field(name)) => PoolError::field_prepare_failed(name, e),
+            (Self::Prepare(e), Member::Index(index)) => PoolError::index_prepare_failed(index, e),
+            (Self::NotThreadSafe(e), Member::Field(name)) => {
+                PoolError::field_not_thread_safe(name, e)
+            }
+            (Self::NotThreadSafe(e), Member::Index(index)) => {
+                PoolError::index_not_thread_safe(index, e)
+            }
+            (Self::NotReadOnly, Member::Field(name)) => PoolError::field_not_read_only(name),
+            (Self::NotReadOnly, Member::Index(index)) => PoolError::index_not_read_only(index),
+            (Self::Build(e), Member::Field(name)) => PoolError::field_build_failed(name, e),
+            (Self::Build(e), Member::Index(index)) => PoolError::index_build_failed(index, e),
+        }
+    }
+}
+
+#[cfg(feature = "pool")]
+impl<I, O> TypedStatement<I, O>
+where
+    I: Bind,
+    O: TypedRow,
+{
+    /// Construct a statement which is prepared on first use.
+    pub(crate) fn lazy(
+        c: &crate::Connection,
+        query: &'static str,
+        member: Member,
+        read_only: bool,
+    ) -> Result<Self, crate::PoolError> {
+        if !c.is_thread_safe() {
+            return Err(
+                LazyError::NotThreadSafe(crate::NotThreadSafe::statement()).into_pool_error(member)
+            );
         }
 
         Ok(Self {
-            inner,
+            inner: None,
+            lazy: Some(Box::new(Lazy {
+                handle: c.handle(),
+                query,
+                member,
+                read_only,
+                is_thread_safe: c.is_thread_safe(),
+                counts: Counts::of::<I, O>(),
+            })),
             _marker: PhantomData,
         })
+    }
+
+    /// Prepare the statement now if it has not been prepared yet.
+    pub(crate) fn prepare_now(&mut self) -> Result<(), crate::PoolError> {
+        if self.inner.is_some() {
+            return Ok(());
+        }
+
+        let Some(lazy) = &self.lazy else {
+            return Ok(());
+        };
+
+        match lazy.prepare() {
+            Ok(stmt) => {
+                self.inner = Some(stmt);
+                self.lazy = None;
+                Ok(())
+            }
+            Err(error) => Err(error.into_pool_error(lazy.member)),
+        }
     }
 }
 

@@ -63,6 +63,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
     let st: ItemStruct = cx.capture(syn::parse2(input))?;
 
     let mut read_only = false;
+    let mut lazy = false;
     let mut crate_path: Path = syn::parse_quote!(::sqll);
 
     for a in &st.attrs {
@@ -76,6 +77,11 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                 return Ok(());
             }
 
+            if s.path.is_ident("lazy") {
+                lazy = true;
+                return Ok(());
+            }
+
             if s.path.is_ident("crate") {
                 crate_path = s.value()?.parse()?;
                 return Ok(());
@@ -83,7 +89,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
 
             Err(Error::new_spanned(
                 &s.path,
-                "unsupported attribute, expected `read_only` or `crate`",
+                "unsupported attribute, expected `read_only`, `lazy` or `crate`",
             ))
         });
 
@@ -104,6 +110,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
     let mut members = Vec::new();
     let mut variables = Vec::new();
     let mut builders = Vec::new();
+    let mut prepares = Vec::new();
 
     for (index, f) in st.fields.iter().enumerate() {
         let span = match f.ident {
@@ -175,11 +182,11 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
             }
         }
 
-        members.push(member);
+        members.push(member.clone());
 
         let ty = &f.ty;
 
-        let (read_only_method, prepare_failed, not_thread_safe, build_failed, member) =
+        let (read_only_method, prepare_failed, not_thread_safe, build_failed, name, lazy_member) =
             match f.ident {
                 Some(ref name) => {
                     let message = name.to_string();
@@ -190,6 +197,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                         Ident::new("field_not_thread_safe", Span::call_site()),
                         Ident::new("field_build_failed", Span::call_site()),
                         quote!(#message),
+                        quote!(#private::Member::Field(#message)),
                     )
                 }
                 None => (
@@ -198,13 +206,14 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                     Ident::new("index_not_thread_safe", Span::call_site()),
                     Ident::new("index_build_failed", Span::call_site()),
                     quote!(#index),
+                    quote!(#private::Member::Index(#index)),
                 ),
             };
 
         let read_only_check = read_only.then(|| {
             quote! {
                 if !stmt.is_read_only() {
-                    return Err(#pool_error::#read_only_method(#member));
+                    return Err(#pool_error::#read_only_method(#name));
                 }
             }
         });
@@ -247,6 +256,34 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                 #assert_read_only
                 <#ty as #statements_t>::build(c)?
             }});
+
+            prepares.push(quote! {
+                <#ty as #statements_t>::prepare_all(&mut self.#member)?;
+            });
+        } else if lazy {
+            let query = query.output();
+
+            let check = quote_spanned! { ty.span() =>
+                __SqllField::<#ty>::check();
+            };
+
+            // Spanned so that a field which cannot be lazy points to its type.
+            let constructor = quote_spanned! { ty.span() =>
+                #private::lazy::<#ty>
+            };
+
+            builders.push(quote! {{
+                #[allow(unused_imports)]
+                use #private::{AnyField as _, Field as __SqllField};
+                #check
+                #constructor(c, #query, #lazy_member, #read_only)?
+            }});
+
+            prepares.push(quote! {{
+                #[allow(unused_imports)]
+                use #private::{AnyField as _, Field as __SqllField};
+                __SqllField::<#ty>::prepare(&mut self.#member)?;
+            }});
         } else {
             let query = query.output();
 
@@ -263,14 +300,14 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                 let stmt = match c.prepare_with(#query).persistent().build() {
                     Ok(stmt) => stmt,
                     Err(error) => {
-                        return Err(#pool_error::#prepare_failed(#member, error));
+                        return Err(#pool_error::#prepare_failed(#name, error));
                     }
                 };
 
                 let stmt = match unsafe { stmt.into_send() } {
                     Ok(stmt) => stmt,
                     Err(error) => {
-                        return Err(#pool_error::#not_thread_safe(#member, error));
+                        return Err(#pool_error::#not_thread_safe(#name, error));
                     }
                 };
 
@@ -279,7 +316,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                 match <#ty as #try_from_t<#send_statement>>::try_from(stmt) {
                     Ok(stmt) => stmt,
                     Err(error) => {
-                        return Err(#pool_error::#build_failed(#member, error));
+                        return Err(#pool_error::#build_failed(#name, error));
                     }
                 }
             }});
@@ -307,6 +344,11 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                 Ok(Self {
                     #(#members: #variables,)*
                 })
+            }
+
+            fn prepare_all(&mut self) -> Result<(), #pool_error> {
+                #(#prepares)*
+                Ok(())
             }
         }
 

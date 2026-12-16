@@ -171,6 +171,45 @@ where
         let connection = options.open_c_str(path).map_err(ErrorKind::Open)?;
         Self::new(connection)
     }
+
+    /// Prepare every statement which has not been prepared yet.
+    ///
+    /// Statements of a [lazy] collection are otherwise prepared on first use,
+    /// so this is how a test checks that all of them prepare.
+    ///
+    /// [lazy]: derive@crate::Statements#lazy-preparation
+    ///
+    /// # Errors
+    ///
+    /// Fails with the first statement which fails to prepare, naming its field.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sqll::{OpenOptions, Prepared, Statements, TypedStatement};
+    ///
+    /// #[derive(Statements)]
+    /// #[sql(lazy)]
+    /// struct Users {
+    ///     #[sql = "INSERT INTO users (name) VALUES (?)"]
+    ///     insert: TypedStatement<String, ()>,
+    ///     #[sql = "SELECT name FROM people"]
+    ///     names: TypedStatement<(), String>,
+    /// }
+    ///
+    /// let c = OpenOptions::new().create().read_write().open_in_memory()?;
+    /// c.execute("CREATE TABLE users (name TEXT)")?;
+    ///
+    /// // Nothing is prepared yet, so the missing table goes unnoticed.
+    /// let mut users = Prepared::<Users>::new(c)?;
+    ///
+    /// let e = users.prepare_all().unwrap_err();
+    /// assert_eq!(e.to_string(), "field names prepare failed");
+    /// # Ok::<_, Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn prepare_all(&mut self) -> Result<(), PoolError> {
+        self.statements.prepare_all()
+    }
 }
 
 impl<T> Prepared<T> {

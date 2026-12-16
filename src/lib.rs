@@ -1238,7 +1238,8 @@ pub use sqll_macros::BindValue;
 ///   associated constant like `Q::USER_BY_EMAIL`. Rust only accepts literals in
 ///   `#[sql = ..]`, which is why an expression goes here. An expression cannot
 ///   be combined with other queries on the same field. Like any other query,
-///   it is prepared, and checked by `read_only`, when the collection is built.
+///   it is prepared, and checked by `read_only`, when the collection is built
+///   (or on first use with `lazy`).
 /// * `#[sql(skip)]` (field) - the field is not a statement and is initialized
 ///   with [`Default::default`]. This is what a [`PhantomData`] marker for a
 ///   type parameter that is only used in queries needs.
@@ -1247,6 +1248,10 @@ pub use sqll_macros::BindValue;
 ///   [`PoolError`] if any statement turns out to mutate the database, and
 ///   the type additionally implements [`IsReadOnly`] so that it can be used as
 ///   the read side `R` of a [`Pool`].
+/// * `#[sql(lazy)]` (container) - prepare each statement the first time it is
+///   used rather than when the collection is built, see
+///   [below](#lazy-preparation). Every statement field must be a
+///   [`TypedStatement`].
 /// * `#[sql(statements)]` (field) - the field is itself a nested [`Statements`]
 ///   collection that is built recursively rather than prepared from a query
 ///   string. This lets you compose larger collections out of smaller, reusable
@@ -1515,6 +1520,50 @@ pub use sqll_macros::BindValue;
 /// # Ok::<_, anyhow::Error>(())
 /// ```
 ///
+/// ## Lazy preparation
+///
+/// Building a collection prepares every statement in it, on every connection
+/// of a [`Pool`]. For a large collection of which only a few statements are
+/// used, that is most of the cost of opening it. With `#[sql(lazy)]` each
+/// statement is instead prepared the first time it is used, and kept prepared
+/// after that.
+///
+/// The checks are the same, but an error in a statement, such as a syntax
+/// error, a missing table or a mutating statement in a `read_only` collection,
+/// is only reported when the statement is first used. It names the field, and
+/// the statement is prepared again on its next use. To check every statement up
+/// front, for example in a test, use [`Prepared::prepare_all`] or
+/// [`Pool::prepare_all`].
+///
+/// A nested `#[sql(statements)]` collection is lazy only if it is marked lazy
+/// itself.
+///
+/// ```
+/// use sqll::{OpenOptions, Prepared, Statements, TypedStatement};
+///
+/// #[derive(Statements)]
+/// #[sql(lazy)]
+/// struct Users {
+///     #[sql = "INSERT INTO users (name) VALUES (?)"]
+///     insert: TypedStatement<String, ()>,
+///     #[sql = "SELECT name FROM users ORDER BY name"]
+///     names: TypedStatement<(), String>,
+/// }
+///
+/// let c = OpenOptions::new().create().read_write().open_in_memory()?;
+///
+/// // Nothing is prepared yet, so the table can be created afterwards.
+/// let mut users = Prepared::<Users>::new(c)?;
+/// users.connection().execute("CREATE TABLE users (name TEXT)")?;
+///
+/// users.insert.execute("Alice")?;
+/// assert_eq!(users.names.query()?.first()?.as_deref(), Some("Alice"));
+///
+/// // Every statement prepares.
+/// users.prepare_all()?;
+/// # Ok::<_, Box<dyn std::error::Error>>(())
+/// ```
+///
 /// ## Renamed crate
 ///
 /// When `sqll` is depended on under another name, for instance to support
@@ -1547,6 +1596,9 @@ pub use sqll_macros::BindValue;
 /// [`SharedGuard::connection`]: crate::SharedGuard::connection
 /// [`ExclusiveGuard::connection`]: crate::ExclusiveGuard::connection
 /// [`Prepared::connection`]: crate::Prepared::connection
+/// [`Prepared::prepare_all`]: crate::Prepared::prepare_all
+/// [`Pool::prepare_all`]: crate::Pool::prepare_all
+/// [`TypedStatement`]: crate::TypedStatement
 /// [`Statement::bind_iter`]: crate::Statement::bind_iter
 /// [`PhantomData`]: core::marker::PhantomData
 /// [`PoolError`]: crate::PoolError

@@ -1,0 +1,22 @@
+error[E0277]: `SendStatement` cannot be prepared lazily
+ --> tests/ui/lazy_send_statement.rs:9:11
+  |
+9 |     send: SendStatement,
+  |           ^^^^^^^^^^^^^ only `TypedStatement` fields are supported in a `#[sql(lazy)]` collection
+  |
+  = help: the trait `sqll::__private::LazyField` is not implemented for `SendStatement`
+help: the trait `sqll::__private::LazyField` is implemented for `TypedStatement<I, O>`
+ --> src/__private.rs
+  |
+  | / impl<I, O> LazyField for TypedStatement<I, O>
+  | | where
+  | |     I: Bind,
+  | |     O: TypedRow,
+  | |________________^
+note: required by a bound in `sqll::__private::lazy`
+ --> src/__private.rs
+  |
+  | pub fn lazy<T>(
+...
+  |     T: LazyField,
+  |        ^^^^^^^^^ required by this bound in `lazy`

@@ -446,6 +446,12 @@ where
 {
     #[doc(hidden)]
     fn build(c: &mut Connection) -> Result<Self, PoolError>;
+
+    #[doc(hidden)]
+    #[inline]
+    fn prepare_all(&mut self) -> Result<(), PoolError> {
+        Ok(())
+    }
 }
 
 /// A marker trait for [`Statements`] that only ever read from the database.
@@ -956,9 +962,12 @@ where
     /// [`PoolBuilder::open_in_memory`] for an in-memory database shared by all
     /// of the pool's connections.
     ///
-    /// Note that the statements of `R` and `W` are prepared eagerly here, so any
-    /// table they reference must exist by the time they are prepared. The
-    /// `write_builder` runs first, so it can create or migrate the schema.
+    /// Note that the statements of `R` and `W` are prepared here, unless they
+    /// are declared [lazy], so any table they reference must exist by the time
+    /// they are prepared. The `write_builder` runs first, so it can create or
+    /// migrate the schema.
+    ///
+    /// [lazy]: derive@crate::Statements#lazy-preparation
     ///
     /// The `write_builder` and `read_builder` are [`ConnectionSetup`] hooks run
     /// before the statements are prepared on the write and read connections
@@ -1084,6 +1093,55 @@ where
             read_semaphore: Arc::new(Semaphore::new(concurrency)),
             write_semaphore: Arc::new(Semaphore::new(1)),
         })
+    }
+
+    /// Prepare every statement of every connection which has not been
+    /// prepared yet.
+    ///
+    /// Statements of a [lazy] collection are otherwise prepared on first use,
+    /// so this is how a test checks that all of them prepare.
+    ///
+    /// [lazy]: derive@crate::Statements#lazy-preparation
+    ///
+    /// # Errors
+    ///
+    /// Fails with the first statement which fails to prepare, naming its field.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sqll::{OpenOptions, PoolBuilder, Statements, TypedStatement};
+    ///
+    /// #[derive(Statements)]
+    /// #[sql(read_only, lazy)]
+    /// struct Read {
+    ///     #[sql = "SELECT name FROM users"]
+    ///     names: TypedStatement<(), String>,
+    /// }
+    ///
+    /// #[derive(Statements)]
+    /// #[sql(lazy)]
+    /// struct Write {
+    ///     #[sql = "INSERT INTO missing (name) VALUES (?)"]
+    ///     insert: TypedStatement<String, ()>,
+    /// }
+    ///
+    /// let mut pool = PoolBuilder::new(OpenOptions::new(), 2)
+    ///     .with_write_setup(|c| c.execute("CREATE TABLE users (name TEXT)"))
+    ///     .open_in_memory::<Read, Write>()?;
+    ///
+    /// let e = pool.prepare_all().unwrap_err();
+    /// assert_eq!(e.to_string(), "field insert prepare failed");
+    /// # Ok::<_, sqll::PoolError>(())
+    /// ```
+    pub fn prepare_all(&mut self) -> Result<(), PoolError> {
+        self.write.get_mut().statements.prepare_all()?;
+
+        for read in self.read_pool.iter_mut() {
+            read.get_mut().statements.prepare_all()?;
+        }
+
+        Ok(())
     }
 
     /// Access the first read connection without acquiring a lock.
