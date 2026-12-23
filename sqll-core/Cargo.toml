@@ -1,6 +1,6 @@
 [package]
 name = "sqll-core"
-version = "0.1.0"
+version = "1.0.0"
 authors = ["John-John Tedro <udoprog@tedro.se>"]
 edition = "2024"
 rust-version = "1.95"
@@ -19,7 +19,7 @@ alloc = []
 derive = ["dep:sqll-core-macros"]
 
 [dependencies]
-sqll-core-macros = { version = "=0.1.0", path = "../sqll-core-macros", optional = true }
+sqll-core-macros = { version = "=1.0.0", path = "../sqll-core-macros", optional = true }
 
 [dev-dependencies]
 sqll = { path = ".." }

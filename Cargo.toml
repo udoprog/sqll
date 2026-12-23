@@ -1,6 +1,6 @@
 [package]
 name = "sqll"
-version = "0.16.2+sqlite3.55.0"
+version = "0.17.0+sqlite3.55.0"
 authors = [
     "John-John Tedro <udoprog@tedro.se>"
 ]
@@ -26,9 +26,9 @@ pool = ["alloc", "tokio/sync", "tokio/rt", "dep:sqll-macros"]
 typed = []
 
 [dependencies]
-sqll-core = { version = "0.1.0", path = "sqll-core", default-features = false }
-sqll-sys = { version = "0.16.2", path = "sqll-sys", default-features = false }
-sqll-macros = { version = "=0.16.2", path = "sqll-macros", optional = true }
+sqll-core = { version = "1.0.0", path = "sqll-core", default-features = false }
+sqll-sys = { version = "0.17.0", path = "sqll-sys", default-features = false }
+sqll-macros = { version = "=0.17.0", path = "sqll-macros", optional = true }
 tokio = { version = "1.55.0", default-features = false, optional = true }
 
 [dev-dependencies]

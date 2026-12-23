@@ -1,6 +1,6 @@
 [package]
 name = "sqll-macros"
-version = "0.16.2+sqlite3.55.0"
+version = "0.17.0+sqlite3.55.0"
 authors = ["John-John Tedro <udoprog@tedro.se>"]
 edition = "2024"
 description = "The Statements derive of sqll"
