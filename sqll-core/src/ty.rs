@@ -10,7 +10,7 @@
 //! # Examples
 //!
 //! ```
-//! use sqll::{Connection, FromColumn, Result, Statement};
+//! use sqll::{Connection, FromColumn, Result, Columns};
 //! use sqll::ty;
 //!
 //! #[derive(Debug, PartialEq, Eq)]
@@ -22,7 +22,10 @@
 //!     type Type = ty::Nullable<ty::Integer>;
 //!
 //!     #[inline]
-//!     fn from_column(stmt: &Statement, index: ty::Nullable<ty::Integer>) -> Result<Self> {
+//!     fn from_column<S>(stmt: &S, index: ty::Nullable<ty::Integer>) -> Result<Self>
+//!     where
+//!         S: ?Sized + Columns,
+//!     {
 //!         Ok(Timestamp {
 //!             seconds: Option::<i64>::from_column(stmt, index)?.unwrap_or(i64::MIN),
 //!         })
@@ -49,6 +52,8 @@ mod ty;
 
 #[doc(inline)]
 pub use self::not_null::NotNull;
+pub(crate) use self::ty::AnyKind;
+#[doc(hidden)]
+pub use self::ty::read_column;
 #[doc(inline)]
 pub use self::ty::{Any, Blob, Float, Integer, Nullable, Text, Type};
-pub(crate) use self::ty::{AnyKind, read_column};

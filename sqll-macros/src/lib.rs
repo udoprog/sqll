@@ -13,20 +13,13 @@
 //! [`sqll` crate]: https://docs.rs/sqll
 
 mod implement;
+mod krate;
 mod marker;
 #[cfg(feature = "statements")]
 mod statements;
 mod value;
 
-#[proc_macro_derive(Row, attributes(sql))]
-pub fn row(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    implement::expand(input.into(), implement::What::Row).into()
-}
-
-#[proc_macro_derive(Bind, attributes(sql))]
-pub fn bind(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    implement::expand(input.into(), implement::What::Bind).into()
-}
+use self::krate::Krate;
 
 #[cfg(feature = "statements")]
 #[proc_macro_derive(Statements, attributes(sql))]
@@ -34,12 +27,49 @@ pub fn statements(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
     statements::expand(input.into()).into()
 }
 
+#[proc_macro_derive(Row, attributes(sql))]
+pub fn row(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    implement::expand(input.into(), implement::What::Row, Krate::Sqll).into()
+}
+
+#[proc_macro_derive(Bind, attributes(sql))]
+pub fn bind(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    implement::expand(input.into(), implement::What::Bind, Krate::Sqll).into()
+}
+
 #[proc_macro_derive(FromColumn, attributes(sql))]
 pub fn from_column(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    value::expand(input.into(), value::What::FromColumn).into()
+    value::expand(input.into(), value::What::FromColumn, Krate::Sqll).into()
 }
 
 #[proc_macro_derive(BindValue, attributes(sql))]
 pub fn bind_value(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
-    value::expand(input.into(), value::What::BindValue).into()
+    value::expand(input.into(), value::What::BindValue, Krate::Sqll).into()
+}
+
+// A derive cannot tell which crate it was imported through, so `sqll-core`
+// exports these under the names of the ones above.
+
+#[doc(hidden)]
+#[proc_macro_derive(RowCore, attributes(sql))]
+pub fn row_core(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    implement::expand(input.into(), implement::What::Row, Krate::Core).into()
+}
+
+#[doc(hidden)]
+#[proc_macro_derive(BindCore, attributes(sql))]
+pub fn bind_core(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    implement::expand(input.into(), implement::What::Bind, Krate::Core).into()
+}
+
+#[doc(hidden)]
+#[proc_macro_derive(FromColumnCore, attributes(sql))]
+pub fn from_column_core(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    value::expand(input.into(), value::What::FromColumn, Krate::Core).into()
+}
+
+#[doc(hidden)]
+#[proc_macro_derive(BindValueCore, attributes(sql))]
+pub fn bind_value_core(input: proc_macro::TokenStream) -> proc_macro::TokenStream {
+    value::expand(input.into(), value::What::BindValue, Krate::Core).into()
 }

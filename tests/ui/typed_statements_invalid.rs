@@ -1,4 +1,4 @@
-use sqll::{FromColumn, Result, SendStatement, Statement, Statements, TypedStatement, ty};
+use sqll::{Columns, FromColumn, Result, SendStatement, Statements, TypedStatement, ty};
 
 type Alias<O> = TypedStatement<(), O>;
 
@@ -7,7 +7,10 @@ struct Custom;
 impl FromColumn<'_> for Custom {
     type Type = ty::Integer;
 
-    fn from_column(_: &Statement, _: ty::Integer) -> Result<Self> {
+    fn from_column<S>(_: &S, _: ty::Integer) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         Ok(Self)
     }
 }

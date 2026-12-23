@@ -101,7 +101,10 @@ struct Failing;
 impl<'stmt> sqll::FromColumn<'stmt> for Failing {
     type Type = sqll::ty::Integer;
 
-    fn from_column(_: &'stmt sqll::Statement, _: Self::Type) -> Result<Self> {
+    fn from_column<S>(_: &'stmt S, _: Self::Type) -> Result<Self>
+    where
+        S: ?Sized + sqll::Columns,
+    {
         Err(Error::conversion(Outer(Inner)))
     }
 }

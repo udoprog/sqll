@@ -1,13 +1,12 @@
 #[cfg(feature = "alloc")]
 mod alloc;
 
-use crate::ffi;
 use crate::ty::{self, AnyKind, NotNull, Type};
-use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statement, Text, Value};
+use crate::{Columns, Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Text, Value};
 
 /// A type suitable for reading a single value from a prepared statement.
 ///
-/// This trait can be used directly through [`Statement::column`], to read multiple
+/// This trait can be used directly through [`Statement::column`](https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.column), to read multiple
 /// columns simultaneously see [`Row`].
 ///
 ///
@@ -39,7 +38,7 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 /// associated with.
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -51,7 +50,10 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 ///     type Type = ty::Integer;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(Timestamp {
 ///             seconds: i64::from_column(stmt, index)?,
 ///         })
@@ -79,7 +81,7 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 /// ```
 /// use std::net::Ipv4Addr;
 ///
-/// use sqll::{Code, Connection, Error, FromColumn, Result, Statement};
+/// use sqll::{Code, Connection, Error, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -89,7 +91,10 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 ///     type Type = ty::Integer;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         let value = i64::from_column(stmt, index)?;
 ///
 ///         match u16::try_from(value) {
@@ -105,7 +110,10 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 ///     type Type = ty::Text;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Text) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Text) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         let text = <&str>::from_column(stmt, index)?;
 ///         let address = text.parse().map_err(Error::conversion)?;
 ///         Ok(Address(address))
@@ -165,12 +173,12 @@ where
     /// Read a value from the specified column.
     ///
     /// For custom implementations this typically means accessing the value from
-    /// the column using [`Statement::column`].
+    /// the column using [`Statement::column`](https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.column).
     ///
     /// # Examples
     ///
     /// ```
-    /// use sqll::{Connection, FromColumn, Result, Statement};
+    /// use sqll::{Connection, FromColumn, Result, Columns};
     /// use sqll::ty;
     ///
     /// let c = Connection::open_in_memory()?;
@@ -182,7 +190,10 @@ where
     ///     type Type = ty::Blob;
     ///
     ///     #[inline]
-    ///     fn from_column(stmt: &Statement, index: ty::Blob) -> Result<Self> {
+    ///     fn from_column<S>(stmt: &S, index: ty::Blob) -> Result<Self>
+    ///     where
+    ///         S: ?Sized + Columns,
+    ///     {
     ///         Ok(Id(<_>::from_column(stmt, index)?))
     ///     }
     /// }
@@ -199,7 +210,9 @@ where
     /// assert_eq!(select.column::<Id>(0)?, Id(vec![0xab, 0xcd, 0xab, 0xcd]));
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    fn from_column(stmt: &'stmt Statement, index: Self::Type) -> Result<Self>;
+    fn from_column<S>(stmt: &'stmt S, index: Self::Type) -> Result<Self>
+    where
+        S: ?Sized + Columns;
 }
 
 /// [`FromColumn`] implementation for [`Null`].
@@ -227,7 +240,10 @@ impl FromColumn<'_> for Null {
     type Type = Null;
 
     #[inline]
-    fn from_column(_: &Statement, _: Self::Type) -> Result<Self> {
+    fn from_column<S>(_: &S, _: Self::Type) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         Ok(Null)
     }
 }
@@ -258,7 +274,10 @@ impl<'stmt> FromColumn<'stmt> for Value<'stmt> {
     type Type = ty::Any;
 
     #[inline]
-    fn from_column(stmt: &'stmt Statement, index: ty::Any) -> Result<Self> {
+    fn from_column<S>(stmt: &'stmt S, index: ty::Any) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         match index.into_kind() {
             AnyKind::Blob(index) => Ok(Value::blob(<[u8]>::from_unsized_column(stmt, index)?)),
             AnyKind::Text(index) => Ok(Value::text(Text::from_unsized_column(stmt, index)?)),
@@ -322,8 +341,11 @@ impl FromColumn<'_> for f64 {
     type Type = ty::Float;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Float) -> Result<Self> {
-        Ok(unsafe { ffi::sqlite3_column_double(stmt.as_ptr(), index.column.raw()) })
+    fn from_column<S>(stmt: &S, index: ty::Float) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
+        stmt.column_float(index.column)
     }
 }
 
@@ -378,7 +400,10 @@ impl FromColumn<'_> for f32 {
     type Type = ty::Float;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Float) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Float) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let value = f64::from_column(stmt, index)?;
         Ok(value as f32)
     }
@@ -437,7 +462,10 @@ impl FromColumn<'_> for bool {
     type Type = ty::Integer;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         i64::from_column(stmt, index).map(|v| v != 0)
     }
 }
@@ -496,8 +524,11 @@ impl FromColumn<'_> for i64 {
     type Type = ty::Integer;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
-        Ok(unsafe { ffi::sqlite3_column_int64(stmt.as_ptr(), index.column.raw()) })
+    fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
+        stmt.column_integer(index.column)
     }
 }
 
@@ -551,7 +582,10 @@ macro_rules! lossless {
             type Type = ty::Integer;
 
             #[inline]
-            fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+            fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+            where
+                S: ?Sized + Columns,
+            {
                 let value = i64::from_column(stmt, index)?;
                 Ok(value as $ty)
             }
@@ -633,7 +667,10 @@ macro_rules! lossy {
             type Type = ty::Integer;
 
             #[inline]
-            fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+            fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+            where
+                S: ?Sized + Columns,
+            {
                 let value = i64::from_column(stmt, index)?;
 
                 let Ok(value) = <$ty>::try_from(value) else {
@@ -702,7 +739,10 @@ impl<'stmt> FromColumn<'stmt> for &'stmt Text {
     type Type = ty::Text;
 
     #[inline]
-    fn from_column(stmt: &'stmt Statement, index: ty::Text) -> Result<Self> {
+    fn from_column<S>(stmt: &'stmt S, index: ty::Text) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         <_>::from_unsized_column(stmt, index)
     }
 }
@@ -753,7 +793,10 @@ impl<'stmt> FromColumn<'stmt> for &'stmt str {
     type Type = ty::Text;
 
     #[inline]
-    fn from_column(stmt: &'stmt Statement, index: ty::Text) -> Result<Self> {
+    fn from_column<S>(stmt: &'stmt S, index: ty::Text) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         <_>::from_unsized_column(stmt, index)
     }
 }
@@ -806,7 +849,10 @@ impl<'stmt> FromColumn<'stmt> for &'stmt [u8] {
     type Type = ty::Blob;
 
     #[inline]
-    fn from_column(stmt: &'stmt Statement, index: ty::Blob) -> Result<Self> {
+    fn from_column<S>(stmt: &'stmt S, index: ty::Blob) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         <_>::from_unsized_column(stmt, index)
     }
 }
@@ -859,7 +905,10 @@ impl<const N: usize> FromColumn<'_> for [u8; N] {
     type Type = ty::Blob;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Blob) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Blob) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let blob = FixedBlob::<N>::from_column(stmt, index)?;
 
         match blob.into_bytes() {
@@ -909,7 +958,10 @@ impl<const N: usize> FromColumn<'_> for FixedBlob<N> {
     type Type = ty::Blob;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Blob) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Blob) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         match FixedBlob::try_from(<[u8]>::from_unsized_column(stmt, index)?) {
             Ok(bytes) => Ok(bytes),
             Err(err) => Err(Error::conversion(err)),
@@ -954,7 +1006,10 @@ impl<const N: usize> FromColumn<'_> for FixedText<N> {
     type Type = ty::Text;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Text) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Text) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         match FixedText::try_from(str::from_unsized_column(stmt, index)?) {
             Ok(s) => Ok(s),
             Err(err) => Err(Error::conversion(err)),
@@ -1000,7 +1055,10 @@ where
     type Type = ty::Nullable<T::Type>;
 
     #[inline]
-    fn from_column(stmt: &'stmt Statement, index: ty::Nullable<T::Type>) -> Result<Self> {
+    fn from_column<S>(stmt: &'stmt S, index: ty::Nullable<T::Type>) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         match index.inner {
             Some(index) => Ok(Some(T::from_column(stmt, index)?)),
             None => Ok(None),

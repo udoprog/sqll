@@ -1,5 +1,4 @@
-use crate::ffi;
-use crate::{Code, Column, Error, Null, Result, Statement, ValueType};
+use crate::{Column, Columns, Error, Null, Result, ValueType};
 
 use super::NotNull;
 
@@ -64,7 +63,9 @@ where
 {
     /// Perform checks and warm up for the given column ensuring that any
     /// auto-conversion that needs to occur to load the field is done.
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self>;
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns;
 }
 
 /// [`Type`] implementation for any non-null value.
@@ -74,7 +75,7 @@ where
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement, Value};
+/// use sqll::{Connection, FromColumn, Result, Columns, Value};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq)]
@@ -84,7 +85,10 @@ where
 ///     type Type = ty::Any;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &'stmt Statement, index: ty::Any) -> Result<Self> {
+///     fn from_column<S>(stmt: &'stmt S, index: ty::Any) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyValue(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -129,7 +133,7 @@ pub(crate) enum AnyKind {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement, Value};
+/// use sqll::{Connection, FromColumn, Result, Columns, Value};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq)]
@@ -139,7 +143,10 @@ pub(crate) enum AnyKind {
 ///     type Type = ty::Any;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &'stmt Statement, index: ty::Any) -> Result<Self> {
+///     fn from_column<S>(stmt: &'stmt S, index: ty::Any) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyValue(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -162,7 +169,10 @@ pub(crate) enum AnyKind {
 /// ```
 unsafe impl Type for Any {
     #[inline]
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self> {
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let kind = match stmt.column_type(column) {
             ValueType::BLOB => AnyKind::Blob(Blob::check(stmt, column)?),
             ValueType::TEXT => AnyKind::Text(Text::check(stmt, column)?),
@@ -188,7 +198,7 @@ unsafe impl Type for Any {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement, Null};
+/// use sqll::{Connection, FromColumn, Result, Columns, Null};
 ///
 /// struct MyNull(Null);
 ///
@@ -196,7 +206,10 @@ unsafe impl Type for Any {
 ///     type Type = Null;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, _: Self::Type) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, _: Self::Type) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyNull(Null))
 ///     }
 /// }
@@ -216,7 +229,10 @@ unsafe impl Type for Any {
 /// ```
 unsafe impl Type for Null {
     #[inline]
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self> {
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         type_check(stmt, column, ValueType::NULL)?;
         Ok(Self)
     }
@@ -237,7 +253,7 @@ unsafe impl Type for Null {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -247,7 +263,10 @@ unsafe impl Type for Null {
 ///     type Type = ty::Integer;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyInteger(i64::from_column(stmt, index)?))
 ///     }
 /// }
@@ -274,7 +293,7 @@ pub struct Integer {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -284,7 +303,10 @@ pub struct Integer {
 ///     type Type = ty::Integer;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyInteger(i64::from_column(stmt, index)?))
 ///     }
 /// }
@@ -304,7 +326,10 @@ pub struct Integer {
 /// ```
 unsafe impl Type for Integer {
     #[inline]
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self> {
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         type_check(stmt, column, ValueType::INTEGER)?;
         Ok(Self { column })
     }
@@ -325,7 +350,7 @@ unsafe impl Type for Integer {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// struct MyFloat(f64);
@@ -334,7 +359,10 @@ unsafe impl Type for Integer {
 ///     type Type = ty::Float;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Float) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Float) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyFloat(f64::from_column(stmt, index)?))
 ///     }
 /// }
@@ -361,7 +389,7 @@ pub struct Float {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// struct MyFloat(f64);
@@ -370,7 +398,10 @@ pub struct Float {
 ///     type Type = ty::Float;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Float) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Float) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyFloat(f64::from_column(stmt, index)?))
 ///     }
 /// }
@@ -390,7 +421,10 @@ pub struct Float {
 /// ```
 unsafe impl Type for Float {
     #[inline]
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self> {
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         type_check(stmt, column, ValueType::FLOAT)?;
         Ok(Self { column })
     }
@@ -408,7 +442,7 @@ unsafe impl Type for Float {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -418,7 +452,10 @@ unsafe impl Type for Float {
 ///     type Type = ty::Text;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &'stmt Statement, index: ty::Text) -> Result<Self> {
+///     fn from_column<S>(stmt: &'stmt S, index: ty::Text) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyString(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -469,7 +506,7 @@ impl Text {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -479,7 +516,10 @@ impl Text {
 ///     type Type = ty::Text;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &'stmt Statement, index: ty::Text) -> Result<Self> {
+///     fn from_column<S>(stmt: &'stmt S, index: ty::Text) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyString(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -499,28 +539,15 @@ impl Text {
 /// ```
 unsafe impl Type for Text {
     #[inline]
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self> {
-        unsafe {
-            // Note that this type check is important, because it locks the type
-            // of conversion we permit for a string column.
-            type_check(stmt, column, ValueType::TEXT)?;
-
-            // NB: This will force an internal conversion to UTF-8 if the column
-            // is stored in UTF-16.
-            let len = ffi::sqlite3_column_bytes(stmt.as_ptr(), column.raw());
-
-            // This is unlikely to not be optimized out, but for the off chance
-            // we still keep it.
-            let Ok(len) = usize::try_from(len) else {
-                return Err(Error::new(
-                    Code::ERROR,
-                    format_args!("column size {len} exceeds addressable memory"),
-                )
-                .with_column(stmt, column));
-            };
-
-            Ok(Self { column, len })
-        }
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
+        // Note that this type check is important, because it locks the type
+        // of conversion we permit for a string column.
+        type_check(stmt, column, ValueType::TEXT)?;
+        let len = stmt.column_len(column)?;
+        Ok(Self { column, len })
     }
 }
 
@@ -536,7 +563,7 @@ unsafe impl Type for Text {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -546,7 +573,10 @@ unsafe impl Type for Text {
 ///     type Type = ty::Blob;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &'stmt Statement, index: ty::Blob) -> Result<Self> {
+///     fn from_column<S>(stmt: &'stmt S, index: ty::Blob) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyBytes(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -597,7 +627,7 @@ impl Blob {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -607,7 +637,10 @@ impl Blob {
 ///     type Type = ty::Blob;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &'stmt Statement, index: ty::Blob) -> Result<Self> {
+///     fn from_column<S>(stmt: &'stmt S, index: ty::Blob) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyBytes(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -627,26 +660,15 @@ impl Blob {
 /// ```
 unsafe impl Type for Blob {
     #[inline]
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self> {
-        unsafe {
-            // Note that this type check is important, because it locks the type
-            // of conversion we permit for a blob column.
-            type_check(stmt, column, ValueType::BLOB)?;
-
-            let len = ffi::sqlite3_column_bytes(stmt.as_ptr(), column.raw());
-
-            // This is unlikely to not be optimized out, but for the off chance
-            // we still keep it.
-            let Ok(len) = usize::try_from(len) else {
-                return Err(Error::new(
-                    Code::ERROR,
-                    format_args!("column size {len} exceeds addressable memory"),
-                )
-                .with_column(stmt, column));
-            };
-
-            Ok(Self { column, len })
-        }
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
+        // Note that this type check is important, because it locks the type
+        // of conversion we permit for a blob column.
+        type_check(stmt, column, ValueType::BLOB)?;
+        let len = stmt.column_len(column)?;
+        Ok(Self { column, len })
     }
 }
 
@@ -677,7 +699,7 @@ unsafe impl Type for Blob {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -687,7 +709,10 @@ unsafe impl Type for Blob {
 ///     type Type = ty::Nullable<ty::Integer>;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Nullable<ty::Integer>) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Nullable<ty::Integer>) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyOptional(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -719,7 +744,7 @@ where
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement};
+/// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
@@ -729,7 +754,10 @@ where
 ///     type Type = ty::Nullable<ty::Integer>;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Nullable<ty::Integer>) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Nullable<ty::Integer>) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyOptional(<_>::from_column(stmt, index)?))
 ///     }
 /// }
@@ -754,7 +782,10 @@ where
     T: NotNull,
 {
     #[inline]
-    fn check(stmt: &mut Statement, column: Column) -> Result<Self> {
+    fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         if stmt.column_type(column) == ValueType::NULL {
             return Ok(Nullable { inner: None });
         }
@@ -771,7 +802,10 @@ where
 //
 // See: https://sqlite.org/c3ref/column_blob.html
 #[inline(always)]
-fn type_check(stmt: &Statement, column: Column, expected: ValueType) -> Result<()> {
+fn type_check<S>(stmt: &S, column: Column, expected: ValueType) -> Result<()>
+where
+    S: ?Sized + Columns,
+{
     let actual = stmt.column_type(column);
 
     if actual != expected {
@@ -782,12 +816,10 @@ fn type_check(stmt: &Statement, column: Column, expected: ValueType) -> Result<(
 }
 
 #[cold]
-fn type_mismatch(
-    stmt: &Statement,
-    column: Column,
-    expected: ValueType,
-    actual: ValueType,
-) -> Error {
+fn type_mismatch<S>(stmt: &S, column: Column, expected: ValueType, actual: ValueType) -> Error
+where
+    S: ?Sized + Columns,
+{
     Error::mismatch(format_args!("expected {expected} but found {actual}"))
         .with_column(stmt, column)
 }
@@ -797,11 +829,12 @@ fn type_mismatch(
 ///
 /// [`FromColumn`]: crate::FromColumn
 #[inline]
-pub(crate) fn read_column<'stmt, T>(stmt: &'stmt mut Statement, column: Column) -> Result<T>
+pub fn read_column<'stmt, S, T>(stmt: &'stmt mut S, column: Column) -> Result<T>
 where
+    S: ?Sized + Columns,
     T: crate::FromColumn<'stmt>,
 {
     let index = T::Type::check(stmt, column)?;
-    let stmt: &'stmt Statement = stmt;
+    let stmt: &'stmt S = stmt;
     T::from_column(stmt, index).map_err(|e| e.with_column(stmt, column))
 }

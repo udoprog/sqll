@@ -265,6 +265,15 @@
 //!
 //! <br>
 //!
+//! ## Integrating with `sqll`
+//!
+//! A library which wants its types to work with this crate should depend on
+//! [`sqll-core`] instead. It has the [`Bind`], [`BindValue`], [`FromColumn`]
+//! and [`Row`] traits and their derives, does not depend on SQLite, and does not
+//! get a new version when SQLite does. Everything in it is also exported here.
+//!
+//! <br>
+//!
 //! ## Features
 //!
 //! The default features are `std`, `derive`, `threadsafe`, `pool` and `typed`.
@@ -387,6 +396,7 @@
 //! [`Row`]: trait@Row
 //! [`Schema`]: Schema
 //! [`sqlite` crate]: https://github.com/stainless-steel/sqlite
+//! [`sqll-core`]: https://docs.rs/sqll-core
 //! [`sqll-sys`]: https://crates.io/crates/sqll-sys
 //! [`Statement::into_send`]: Statement::into_send
 //! [`Statement`]: Statement
@@ -418,19 +428,10 @@ mod tests;
 #[cfg(feature = "pool")]
 #[doc(hidden)]
 pub mod __private;
-mod bind;
-mod bind_value;
 mod bytes;
-mod code;
-mod column;
 mod connection;
 mod error;
 mod ffi;
-mod fixed_blob;
-mod fixed_text;
-mod from_column;
-mod from_unsized_column;
-mod index;
 #[cfg(feature = "alloc")]
 mod migrations;
 mod open_options;
@@ -438,27 +439,19 @@ mod open_options;
 mod owned;
 #[cfg(feature = "alloc")]
 mod owned_bytes;
-#[cfg(feature = "alloc")]
-mod owned_value;
 #[cfg(feature = "pool")]
 mod pool;
 #[cfg(feature = "pool")]
 mod prepared;
-mod row;
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 pub mod schema;
 mod statement;
-mod text;
 mod transaction;
-pub mod ty;
 #[cfg(feature = "typed")]
 #[cfg_attr(docsrs, doc(cfg(feature = "typed")))]
 pub mod typed;
-mod typed_row;
 mod utils;
-mod value;
-mod value_type;
 mod version;
 
 #[cfg(feature = "pool")]
@@ -480,27 +473,21 @@ pub use self::prepared::Prepared;
 pub use self::typed::{BoundStatement, TryFromSendStatementError, TypedStatement};
 
 #[doc(inline)]
-pub use self::bind::Bind;
+pub use sqll_core::__private::{Bind, BindValue, FromColumn, Row};
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 #[doc(inline)]
-pub use self::bind_value::BindValue;
+pub use sqll_core::OwnedValue;
 #[doc(inline)]
-pub use self::code::Code;
-#[doc(inline)]
-pub use self::column::Column;
+pub use sqll_core::{
+    CapacityError, Code, Column, Columns, Error, FixedBlob, FixedText, FromUnsizedColumn, Index,
+    Null, Parameters, Ref, Result, Text, TypedColumn, TypedRow, Value, ValueType, ty,
+};
+
 #[doc(inline)]
 pub use self::connection::{Connection, Prepare, PrepareWith, SendConnection};
 #[doc(inline)]
-pub use self::error::{CapacityError, DatabaseNotFound, Error, NotThreadSafe, Result};
-#[doc(inline)]
-pub use self::fixed_blob::FixedBlob;
-#[doc(inline)]
-pub use self::fixed_text::FixedText;
-#[doc(inline)]
-pub use self::from_column::FromColumn;
-#[doc(inline)]
-pub use self::from_unsized_column::FromUnsizedColumn;
-#[doc(inline)]
-pub use self::index::Index;
+pub use self::error::{DatabaseNotFound, NotThreadSafe};
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 #[doc(inline)]
@@ -514,25 +501,11 @@ pub use self::owned_bytes::OwnedBytes;
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 #[doc(inline)]
-pub use self::owned_value::OwnedValue;
-#[doc(inline)]
-pub use self::row::Row;
-#[cfg(feature = "alloc")]
-#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
-#[doc(inline)]
 pub use self::schema::Schema;
 #[doc(inline)]
-pub use self::statement::{Null, SendStatement, State, Statement};
-#[doc(inline)]
-pub use self::text::Text;
+pub use self::statement::{SendStatement, State, Statement};
 #[doc(inline)]
 pub use self::transaction::{Transaction, TransactionBehavior};
-#[doc(inline)]
-pub use self::typed_row::{Ref, TypedColumn, TypedRow};
-#[doc(inline)]
-pub use self::value::Value;
-#[doc(inline)]
-pub use self::value_type::ValueType;
 #[doc(inline)]
 pub use self::version::{lib_version, lib_version_number};
 
@@ -567,11 +540,13 @@ pub use self::version::{lib_version, lib_version_number};
 ///
 /// <br>
 ///
-/// #### `#[sql(crate = ..)]`
+/// #### `#[sql(crate)]` or `#[sql(crate = <path>)]`
 ///
-/// This attribute allows specifying an alternative path to the `sqll` crate.
+/// The path of the crate which the generated code uses instead of `::sqll`. This
+/// is useful when `sqll` is renamed.
 ///
-/// This is useful when the crate is renamed from the default `::sqll`.
+/// Without a path, `#[sql(crate)]` uses the current crate. This is for crates
+/// which export the items of `sqll` from their root.
 ///
 /// ```
 /// # extern crate sqll as my_sqll;
@@ -745,11 +720,13 @@ pub use sqll_macros::Bind;
 ///
 /// <br>
 ///
-/// #### `#[sql(crate = ..)]`
+/// #### `#[sql(crate)]` or `#[sql(crate = <path>)]`
 ///
-/// This attribute allows specifying an alternative path to the `sqll` crate.
+/// The path of the crate which the generated code uses instead of `::sqll`. This
+/// is useful when `sqll` is renamed.
 ///
-/// This is useful when the crate is renamed from the default `::sqll`.
+/// Without a path, `#[sql(crate)]` uses the current crate. This is for crates
+/// which export the items of `sqll` from their root.
 ///
 /// ```
 /// # extern crate sqll as my_sqll;
@@ -941,11 +918,13 @@ pub use sqll_macros::Row;
 ///
 /// <br>
 ///
-/// #### `#[sql(crate = ..)]`
+/// #### `#[sql(crate)]` or `#[sql(crate = <path>)]`
 ///
-/// This attribute allows specifying an alternative path to the `sqll` crate.
+/// The path of the crate which the generated code uses instead of `::sqll`. This
+/// is useful when `sqll` is renamed.
 ///
-/// This is useful when the crate is renamed from the default `::sqll`.
+/// Without a path, `#[sql(crate)]` uses the current crate. This is for crates
+/// which export the items of `sqll` from their root.
 ///
 /// ```
 /// # extern crate sqll as my_sqll;
@@ -1258,9 +1237,10 @@ pub use sqll_macros::BindValue;
 ///   is `#[sql(read_only)]`, the nested type must also implement [`IsReadOnly`]
 ///   (i.e. be `#[sql(read_only)]` itself), otherwise the read-only guarantee
 ///   would be unsound.
-/// * `#[sql(crate = ..)]` (container) - an alternative path to the `sqll`
+/// * `#[sql(crate = <path>)]` (container) - an alternative path to the `sqll`
 ///   crate, used for every item the derive refers to. This is useful when the
 ///   crate is renamed from the default `::sqll`, see [below](#renamed-crate).
+///   Without a path, `#[sql(crate)]` uses the current crate.
 ///   It may be combined with `read_only`, as in `#[sql(read_only, crate =
 ///   ..)]`.
 ///

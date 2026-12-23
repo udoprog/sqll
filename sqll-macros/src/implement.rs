@@ -14,6 +14,7 @@ use syn::{
     LitCStr, LitInt, LitStr, Member, Path, PathArguments, PathSegment, Type,
 };
 
+use crate::krate::{self, Krate};
 use crate::marker;
 
 #[derive(Clone, Copy)]
@@ -39,7 +40,8 @@ struct Tokens<'a> {
     from_column_t: TypePath<'a, 1>,
     result: TypePath<'a, 2>,
     row_t: TypePath<'a, 1>,
-    statement: TypePath<'a, 1>,
+    parameters_t: TypePath<'a, 1>,
+    columns_t: TypePath<'a, 1>,
     type_t: TypePath<'a, 2>,
     index: TypePath<'a, 1>,
     column: TypePath<'a, 1>,
@@ -82,7 +84,8 @@ impl<'a> Tokens<'a> {
             from_column_t: TypePath::new(crate_path, ["FromColumn"]),
             result: TypePath::new(core_path, ["result", "Result"]),
             row_t: TypePath::new(crate_path, ["Row"]),
-            statement: TypePath::new(crate_path, ["Statement"]),
+            parameters_t: TypePath::new(crate_path, ["Parameters"]),
+            columns_t: TypePath::new(crate_path, ["Columns"]),
             type_t: TypePath::new(crate_path, ["ty", "Type"]),
             index: TypePath::new(crate_path, ["Index"]),
             column: TypePath::new(crate_path, ["Column"]),
@@ -107,11 +110,11 @@ fn cx() -> Ctxt {
     }
 }
 
-pub(super) fn expand(input: TokenStream, what: What) -> TokenStream {
+pub(super) fn expand(input: TokenStream, what: What, krate: Krate) -> TokenStream {
     let cx = cx();
 
     let errors = 'errors: {
-        if let Ok(stream) = inner(&cx, input, what) {
+        if let Ok(stream) = inner(&cx, input, what, krate) {
             let errors = cx.errors.into_inner();
 
             if !errors.is_empty() {
@@ -141,7 +144,7 @@ struct Attrs {
     marker: Option<Ident>,
 }
 
-fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
+fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<TokenStream, ()> {
     let input: DeriveInput = match syn::parse2(input) {
         Ok(input) => input,
         Err(err) => {
@@ -151,7 +154,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
     };
 
     let mut attrs = Attrs {
-        crate_path: syn::parse_quote!(::sqll),
+        crate_path: krate.default_path(),
         core_path: syn::parse_quote!(::core),
         named: false,
         marker: None,
@@ -164,7 +167,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
 
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("crate") {
-                attrs.crate_path = meta.value()?.parse()?;
+                attrs.crate_path = krate::parse(&meta)?;
                 return Ok(());
             }
 
@@ -210,7 +213,8 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
         from_column_t,
         result,
         row_t,
-        statement,
+        parameters_t,
+        columns_t,
         index,
         column,
     } = &tokens;
@@ -231,7 +235,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
                         #bind_value_t::bind_value(&self.#field, stmt, #index::from_raw(#n))?;
                     },
                     Binding::Name(name) => quote! {{
-                        let Some(index) = stmt.bind_parameter_index(#name) else {
+                        let Some(index) = #parameters_t::bind_parameter_index(stmt, #name) else {
                             return #result::Err(#error::new(#code::MISMATCH, format_args!("bad parameter name {:?}", #name)));
                         };
 
@@ -249,7 +253,10 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
                     const COUNT: usize = #count;
 
                     #[inline]
-                    fn bind(&self, stmt: &mut #statement) -> #result<(), #error> {
+                    fn bind<__S>(&self, stmt: &mut __S) -> #result<(), #error>
+                    where
+                        __S: ?Sized + #parameters_t,
+                    {
                         #(#bindings)*
                         #result::Ok(())
                     }
@@ -340,9 +347,12 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What) -> Result<TokenStream, ()> {
                     const COUNT: usize = #count;
 
                     #[inline]
-                    fn from_row(stmt: &#lt mut #statement) -> #result<Self, #error> {
+                    fn from_row<__S>(stmt: &#lt mut __S) -> #result<Self, #error>
+                    where
+                        __S: ?Sized + #columns_t,
+                    {
                         #(#setup)*
-                        let stmt: &#lt #statement = stmt;
+                        let stmt: &#lt __S = stmt;
                         #result::Ok(Self { #(#fields),* })
                     }
                 }

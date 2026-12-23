@@ -2,7 +2,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::{Bind, Index, Result, Statement};
+use crate::{Bind, Index, Parameters, Result};
 
 use super::BindValue;
 
@@ -37,7 +37,10 @@ use super::BindValue;
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 impl BindValue for Vec<u8> {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.as_slice().bind_value(stmt, index)
     }
 }
@@ -75,7 +78,10 @@ impl Bind for Vec<u8> {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -105,7 +111,10 @@ impl Bind for Vec<u8> {
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 impl BindValue for String {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.as_str().bind_value(stmt, index)
     }
 }
@@ -136,7 +145,10 @@ impl Bind for String {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -198,7 +210,10 @@ where
     T: ?Sized + BindValue,
 {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.as_ref().bind_value(stmt, index)
     }
 }
@@ -261,7 +276,10 @@ where
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }

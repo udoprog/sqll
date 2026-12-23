@@ -267,7 +267,7 @@ unsafe fn prepare_on(
 
         if code != ffi::SQLITE_OK {
             return Err(Error::new(
-                Code::new(code),
+                Code::from_raw(code),
                 c_to_error_text(ffi::sqlite3_errmsg(db.as_ptr())),
             ));
         }

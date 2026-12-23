@@ -1,12 +1,9 @@
-use core::slice;
-
-use crate::ffi;
 use crate::ty::{self, Type};
-use crate::{Code, Column, Error, Result, Statement, Text, ValueType};
+use crate::{Columns, Error, Result, Text};
 
 /// A type suitable for borrow directly out of a prepared statement.
 ///
-/// Use with [`Statement::unsized_column`].
+/// Use with [`Statement::unsized_column`](https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.unsized_column).
 ///
 /// # Safe implementation
 ///
@@ -49,7 +46,7 @@ pub trait FromUnsizedColumn {
     /// ```
     /// use core::ffi::c_int;
     ///
-    /// use sqll::{Connection, FromUnsizedColumn, Result, Statement};
+    /// use sqll::{Connection, FromUnsizedColumn, Result, Columns};
     /// use sqll::ty;
     ///
     /// let c = Connection::open_in_memory()?;
@@ -69,7 +66,10 @@ pub trait FromUnsizedColumn {
     ///     type Type = ty::Blob;
     ///
     ///     #[inline]
-    ///     fn from_unsized_column(stmt: &Statement, index: ty::Blob) -> Result<&Self> {
+    ///     fn from_unsized_column<S>(stmt: &S, index: ty::Blob) -> Result<&Self>
+    ///     where
+    ///         S: ?Sized + Columns,
+    ///     {
     ///         Ok(Id::new(<_>::from_unsized_column(stmt, index)?))
     ///     }
     /// }
@@ -86,7 +86,9 @@ pub trait FromUnsizedColumn {
     /// assert_eq!(select.unsized_column::<Id>(0)?, Id::new(b"\xab\xcd\xab\xcd"));
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    fn from_unsized_column(stmt: &Statement, index: Self::Type) -> Result<&Self>;
+    fn from_unsized_column<S>(stmt: &S, index: Self::Type) -> Result<&Self>
+    where
+        S: ?Sized + Columns;
 }
 
 /// [`FromUnsizedColumn`] implementation for [`Text`].
@@ -148,12 +150,11 @@ impl FromUnsizedColumn for Text {
     type Type = ty::Text;
 
     #[inline]
-    fn from_unsized_column(stmt: &Statement, index: ty::Text) -> Result<&Self> {
-        // SAFETY: `column_bytes` re-validates the column type before reading
-        // so that a stale or foreign `ty::Text` cannot trigger a conversion
-        // which would invalidate previously borrowed values.
-        let text = unsafe { column_bytes(stmt, index.column(), ValueType::TEXT)? };
-        Ok(Text::from_bytes(text))
+    fn from_unsized_column<S>(stmt: &S, index: ty::Text) -> Result<&Self>
+    where
+        S: ?Sized + Columns,
+    {
+        stmt.column_text(index.column())
     }
 }
 
@@ -207,7 +208,10 @@ impl FromUnsizedColumn for str {
     type Type = ty::Text;
 
     #[inline]
-    fn from_unsized_column(stmt: &Statement, index: Self::Type) -> Result<&Self> {
+    fn from_unsized_column<S>(stmt: &S, index: Self::Type) -> Result<&Self>
+    where
+        S: ?Sized + Columns,
+    {
         let text = Text::from_unsized_column(stmt, index)?;
 
         let Ok(string) = text.to_str() else {
@@ -273,72 +277,10 @@ impl FromUnsizedColumn for [u8] {
     type Type = ty::Blob;
 
     #[inline]
-    fn from_unsized_column(stmt: &Statement, index: ty::Blob) -> Result<&Self> {
-        // SAFETY: See the implementation for `Text`.
-        unsafe { column_bytes(stmt, index.column(), ValueType::BLOB) }
-    }
-}
-
-/// Load the bytes of a `TEXT` or `BLOB` column.
-///
-/// This does not trust the length or type captured by [`Type::check`], since
-/// type tokens can be held onto past a call to [`Statement::step`] or used with
-/// a different statement than the one they were checked against. Instead the
-/// column type is checked again and the length is read from the current row.
-///
-/// The type check is what prevents auto-conversion, which could otherwise
-/// invalidate references previously borrowed from the same column. For a
-/// column which has already been checked with [`Type::check`] on the current
-/// row, no conversion takes place.
-///
-/// # Safety
-///
-/// `expected` must be either [`ValueType::TEXT`] or [`ValueType::BLOB`].
-#[inline]
-unsafe fn column_bytes(stmt: &Statement, column: Column, expected: ValueType) -> Result<&[u8]> {
-    let actual = stmt.column_type(column);
-
-    if actual != expected {
-        return Err(
-            Error::mismatch(format_args!("expected {expected} but found {actual}"))
-                .with_column(stmt, column),
-        );
-    }
-
-    unsafe {
-        // NB: Per documentation, the pointer must be loaded before the
-        // length, since loading text might cause a conversion of the
-        // underlying representation, like from UTF-16 to UTF-8.
-        let ptr = if expected == ValueType::TEXT {
-            ffi::sqlite3_column_text(stmt.as_ptr(), column.raw())
-        } else {
-            ffi::sqlite3_column_blob(stmt.as_ptr(), column.raw()).cast::<u8>()
-        };
-
-        let len = ffi::sqlite3_column_bytes(stmt.as_ptr(), column.raw());
-
-        let Ok(len) = usize::try_from(len) else {
-            return Err(Error::new(
-                Code::ERROR,
-                format_args!("column size {len} exceeds addressable memory"),
-            )
-            .with_column(stmt, column));
-        };
-
-        if ptr.is_null() {
-            // NB: Per documentation, an empty blob is returned as a null
-            // pointer. A null pointer with a non-zero length would be an
-            // allocation failure.
-            if len == 0 {
-                return Ok(&[]);
-            }
-
-            return Err(Error::new(
-                Code::NOMEM,
-                "failed to load column, out of memory",
-            ));
-        }
-
-        Ok(slice::from_raw_parts(ptr, len))
+    fn from_unsized_column<S>(stmt: &S, index: ty::Blob) -> Result<&Self>
+    where
+        S: ?Sized + Columns,
+    {
+        stmt.column_blob(index.column())
     }
 }

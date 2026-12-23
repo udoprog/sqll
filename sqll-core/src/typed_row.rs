@@ -13,7 +13,7 @@ use crate::OwnedValue;
 use crate::ty::{self, NotNull};
 use crate::utils::repeat;
 use crate::{
-    Bind, BindValue, Error, FixedBlob, FixedText, FromColumn, Index, Null, Row, Statement, Value,
+    Bind, BindValue, Error, FixedBlob, FixedText, FromColumn, Index, Null, Parameters, Row, Value,
 };
 
 /// The declaration of a row, such as the one in a [`TypedStatement`].
@@ -36,7 +36,7 @@ use crate::{
 /// [`Ref<str>`]: Ref
 /// [`Row` derive]: derive@crate::Row
 /// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
-/// [marker]: derive@crate::Row#sqlmarker--
+/// [marker]: https://docs.rs/sqll/latest/sqll/derive.Row.html#sqlmarker--
 ///
 /// This can only be implemented through the [`Row` derive], so types which
 /// implement [`Row`] by hand can't be used in a declaration.
@@ -94,7 +94,7 @@ pub trait TypedRow {
 /// | `Option<T>` of any of the above | an [`Option`] of its column |
 ///
 /// [`FromColumn` derive]: derive@crate::FromColumn
-/// [marker]: derive@crate::FromColumn#sqlmarker--
+/// [marker]: https://docs.rs/sqll/latest/sqll/derive.FromColumn.html#sqlmarker--
 ///
 /// This can only be implemented through the [`FromColumn` derive]. Types which
 /// implement [`FromColumn`] by hand can be used in a declaration by wrapping
@@ -103,7 +103,7 @@ pub trait TypedRow {
 /// # Examples
 ///
 /// ```
-/// use sqll::{Connection, FromColumn, Result, Statement, Statements, TypedStatement, ty};
+/// use sqll::{Connection, FromColumn, Result, Columns, Statements, TypedStatement, ty};
 ///
 /// struct Timestamp {
 ///     seconds: i64,
@@ -112,7 +112,10 @@ pub trait TypedRow {
 /// impl FromColumn<'_> for Timestamp {
 ///     type Type = ty::Integer;
 ///
-///     fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(Self {
 ///             seconds: i64::from_column(stmt, index)?,
 ///         })
@@ -304,7 +307,10 @@ where
     T: ?Sized,
 {
     #[inline]
-    fn bind_value(&self, _: &mut Statement, _: Index) -> Result<(), Error> {
+    fn bind_value<S>(&self, _: &mut S, _: Index) -> Result<(), Error>
+    where
+        S: ?Sized + Parameters,
+    {
         match self.never {}
     }
 }
@@ -317,7 +323,10 @@ where
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, _: &mut Statement) -> Result<(), Error> {
+    fn bind<S>(&self, _: &mut S) -> Result<(), Error>
+    where
+        S: ?Sized + Parameters,
+    {
         match self.never {}
     }
 }

@@ -38,7 +38,7 @@ use core::str::Utf8Error;
 ///
 /// [`FromColumn`]: crate::FromColumn
 /// [Invalid UTF Policy]: <https://www.sqlite.org/invalidutf.html>
-/// [`Connection::error_message`]: crate::Connection::error_message
+/// [`Connection::error_message`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.error_message
 ///
 /// # Examples
 ///

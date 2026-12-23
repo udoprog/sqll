@@ -1,4 +1,4 @@
-use sqll::{FromColumn, Ref, Result, Row, Statement, TypedColumn, TypedRow, Value, ty};
+use sqll::{Columns, FromColumn, Ref, Result, Row, TypedColumn, TypedRow, Value, ty};
 
 #[derive(Row)]
 struct Person<'stmt> {
@@ -13,7 +13,10 @@ struct Custom;
 impl FromColumn<'_> for Custom {
     type Type = ty::Integer;
 
-    fn from_column(_: &Statement, _: ty::Integer) -> Result<Self> {
+    fn from_column<S>(_: &S, _: ty::Integer) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         Ok(Self)
     }
 }

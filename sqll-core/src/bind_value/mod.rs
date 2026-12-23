@@ -1,20 +1,17 @@
 #[cfg(feature = "alloc")]
 mod alloc;
 
-use crate::bytes;
-use crate::ffi;
-use crate::utils::sqlite3_try;
 use crate::value::Kind;
-use crate::{Bind, Error, FixedBlob, FixedText, Index, Null, Result, Statement, Text, Value};
+use crate::{Bind, Error, FixedBlob, FixedText, Index, Null, Parameters, Result, Text, Value};
 
 /// A type suitable for binding to a prepared statement.
 ///
 /// This is typically used indirectly via [`bind_value`], [`bind`], or
 /// [`execute`].
 ///
-/// [`bind_value`]: crate::Statement::bind_value
-/// [`bind`]: crate::Statement::bind
-/// [`execute`]: crate::Statement::execute
+/// [`bind_value`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind_value
+/// [`bind`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
+/// [`execute`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.execute
 pub trait BindValue {
     /// Bind a value to the specified parameter index.
     ///
@@ -24,7 +21,7 @@ pub trait BindValue {
     /// # Examples
     ///
     /// ```
-    /// use sqll::{Bind, BindValue, Connection, Result, Statement, Index};
+    /// use sqll::{Bind, BindValue, Connection, Result, Parameters, Index};
     ///
     /// let c = Connection::open_in_memory()?;
     ///
@@ -32,7 +29,10 @@ pub trait BindValue {
     ///
     /// impl BindValue for Id {
     ///     #[inline]
-    ///     fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    ///     fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    ///     where
+    ///         S: ?Sized + Parameters,
+    ///     {
     ///         self.0.bind_value(stmt, index)
     ///     }
     /// }
@@ -41,7 +41,10 @@ pub trait BindValue {
     ///     const COUNT: usize = 1;
     ///
     ///     #[inline]
-    ///     fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    ///     fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    ///     where
+    ///         S: ?Sized + Parameters,
+    ///     {
     ///         self.bind_value(stmt, Index::BIND)
     ///     }
     /// }
@@ -55,14 +58,19 @@ pub trait BindValue {
     /// stmt.execute(Id(*b"abcdabcd"))?;
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()>;
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters;
 }
 
 impl<T> BindValue for &T
 where
     T: ?Sized + BindValue,
 {
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         (**self).bind_value(stmt, index)
     }
 }
@@ -91,14 +99,11 @@ where
 /// ```
 impl BindValue for Null {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
-        unsafe {
-            sqlite3_try! {
-                stmt, ffi::sqlite3_bind_null(stmt.as_ptr_mut(), index.raw())
-            };
-        }
-
-        Ok(())
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
+        stmt.bind_null(index)
     }
 }
 
@@ -127,7 +132,10 @@ impl Bind for Null {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -157,7 +165,10 @@ impl Bind for Null {
 /// ```
 impl BindValue for Value<'_> {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         match *self.kind() {
             Kind::Blob(value) => value.bind_value(stmt, index),
             Kind::Float(value) => value.bind_value(stmt, index),
@@ -193,7 +204,10 @@ impl Bind for Value<'_> {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -228,23 +242,11 @@ impl Bind for Value<'_> {
 /// ```
 impl BindValue for [u8] {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
-        let (ptr, len, dealloc) = bytes::alloc(self)?;
-
-        unsafe {
-            sqlite3_try! {
-                stmt,
-                ffi::sqlite3_bind_blob(
-                    stmt.as_ptr_mut(),
-                    index.raw(),
-                    ptr,
-                    len,
-                    dealloc,
-                )
-            };
-        }
-
-        Ok(())
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
+        stmt.bind_blob(index, self)
     }
 }
 
@@ -280,7 +282,10 @@ impl Bind for [u8] {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -315,7 +320,10 @@ impl Bind for [u8] {
 /// ```
 impl<const N: usize> BindValue for FixedBlob<N> {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.as_slice().bind_value(stmt, index)
     }
 }
@@ -352,7 +360,10 @@ impl<const N: usize> Bind for FixedBlob<N> {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -387,7 +398,10 @@ impl<const N: usize> Bind for FixedBlob<N> {
 /// ```
 impl<const N: usize> BindValue for [u8; N] {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.as_slice().bind_value(stmt, index)
     }
 }
@@ -424,7 +438,10 @@ impl<const N: usize> Bind for [u8; N] {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -459,19 +476,11 @@ impl<const N: usize> Bind for [u8; N] {
 /// ```
 impl BindValue for f64 {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
-        unsafe {
-            sqlite3_try! {
-                stmt,
-                ffi::sqlite3_bind_double(
-                    stmt.as_ptr_mut(),
-                    index.raw(),
-                    *self
-                )
-            };
-        }
-
-        Ok(())
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
+        stmt.bind_float(index, *self)
     }
 }
 
@@ -506,7 +515,10 @@ impl Bind for f64 {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -538,19 +550,11 @@ impl Bind for f64 {
 /// ```
 impl BindValue for f32 {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
-        unsafe {
-            sqlite3_try! {
-                stmt,
-                ffi::sqlite3_bind_double(
-                    stmt.as_ptr_mut(),
-                    index.raw(),
-                    *self as f64
-                )
-            };
-        }
-
-        Ok(())
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
+        stmt.bind_float(index, f64::from(*self))
     }
 }
 
@@ -582,7 +586,10 @@ impl Bind for f32 {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -617,19 +624,11 @@ impl Bind for f32 {
 /// ```
 impl BindValue for i64 {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
-        unsafe {
-            sqlite3_try! {
-                stmt,
-                ffi::sqlite3_bind_int64(
-                    stmt.as_ptr_mut(),
-                    index.raw(),
-                    *self as ffi::sqlite3_int64
-                )
-            };
-        }
-
-        Ok(())
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
+        stmt.bind_integer(index, *self)
     }
 }
 
@@ -664,7 +663,10 @@ impl Bind for i64 {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -704,7 +706,10 @@ impl Bind for i64 {
 /// ```
 impl BindValue for bool {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         i64::from(*self).bind_value(stmt, index)
     }
 }
@@ -746,7 +751,10 @@ impl Bind for bool {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -777,7 +785,10 @@ macro_rules! lossless {
         /// ```
         impl BindValue for $ty {
             #[inline]
-            fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+            fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+            where
+                S: ?Sized + Parameters,
+            {
                 let value = *self as i64;
                 value.bind_value(stmt, index)
             }
@@ -787,7 +798,10 @@ macro_rules! lossless {
             const COUNT: usize = 1;
 
             #[inline]
-            fn bind(&self, stmt: &mut Statement) -> Result<()> {
+            fn bind<S>(&self, stmt: &mut S) -> Result<()>
+            where
+                S: ?Sized + Parameters,
+            {
                 self.bind_value(stmt, Index::BIND)
             }
         }
@@ -841,7 +855,10 @@ macro_rules! lossy {
         /// ```
         impl BindValue for $ty {
             #[inline]
-            fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+            fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+            where
+                S: ?Sized + Parameters,
+            {
                 let Ok(value) = i64::try_from(*self) else {
                     return Err(Error::mismatch(format_args!($conversion, *self)));
                 };
@@ -900,7 +917,10 @@ macro_rules! lossy {
             const COUNT: usize = 1;
 
             #[inline]
-            fn bind(&self, stmt: &mut Statement) -> Result<()> {
+            fn bind<S>(&self, stmt: &mut S) -> Result<()>
+            where
+                S: ?Sized + Parameters,
+            {
                 self.bind_value(stmt, Index::BIND)
             }
         }
@@ -975,7 +995,10 @@ cfg_select! {
 /// ```
 impl BindValue for str {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         Text::new(self).bind_value(stmt, index)
     }
 }
@@ -1010,7 +1033,10 @@ impl Bind for str {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -1047,23 +1073,11 @@ impl Bind for str {
 /// ```
 impl BindValue for Text {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
-        let (ptr, len, dealloc) = bytes::alloc(self.as_bytes())?;
-
-        unsafe {
-            sqlite3_try! {
-                stmt,
-                ffi::sqlite3_bind_text(
-                    stmt.as_ptr_mut(),
-                    index.raw(),
-                    ptr.cast(),
-                    len,
-                    dealloc,
-                )
-            };
-        }
-
-        Ok(())
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
+        stmt.bind_text(index, self)
     }
 }
 
@@ -1101,7 +1115,10 @@ impl Bind for Text {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -1129,7 +1146,10 @@ impl Bind for Text {
 /// ```
 impl<const N: usize> BindValue for FixedText<N> {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.as_text().bind_value(stmt, index)
     }
 }
@@ -1159,7 +1179,10 @@ impl<const N: usize> Bind for FixedText<N> {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -1234,7 +1257,10 @@ where
     T: BindValue,
 {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         match self {
             Some(inner) => inner.bind_value(stmt, index),
             None => Null.bind_value(stmt, index),
@@ -1296,7 +1322,10 @@ where
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }

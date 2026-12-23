@@ -1,12 +1,12 @@
 use crate::utils::repeat;
-use crate::{BindValue, Error, Statement};
+use crate::{BindValue, Error, Parameters};
 
 /// This allows a type to be used for structured binding of multiple parameters
-/// into a [`Statement`] using [`bind`].
+/// into a [`Statement`](https://docs.rs/sqll/latest/sqll/struct.Statement.html) using [`bind`].
 ///
 /// This is typically implemented through the [`Bind` derive].
 ///
-/// [`bind`]: Statement::bind
+/// [`bind`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
 /// [`Bind` derive]: derive@crate::Bind
 ///
 /// Tuples of up to 32 elements implement [`Bind`]. For wider rows, use the
@@ -46,8 +46,10 @@ pub trait Bind {
     /// The number of parameters that this binding binds.
     const COUNT: usize;
 
-    /// Bind this value into the given [`Statement`].
-    fn bind(&self, stmt: &mut Statement) -> Result<(), Error>;
+    /// Bind this value into the given [`Statement`](https://docs.rs/sqll/latest/sqll/struct.Statement.html).
+    fn bind<S>(&self, stmt: &mut S) -> Result<(), Error>
+    where
+        S: ?Sized + Parameters;
 }
 
 /// [`Bind`] implementation for references.
@@ -87,7 +89,10 @@ where
     const COUNT: usize = T::COUNT;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<(), Error> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<(), Error>
+    where
+        S: ?Sized + Parameters,
+    {
         (*self).bind(stmt)
     }
 }
@@ -115,7 +120,10 @@ impl Bind for () {
     const COUNT: usize = 0;
 
     #[inline]
-    fn bind(&self, _stmt: &mut Statement) -> Result<(), Error> {
+    fn bind<S>(&self, _stmt: &mut S) -> Result<(), Error>
+    where
+        S: ?Sized + Parameters,
+    {
         Ok(())
     }
 }
@@ -132,7 +140,7 @@ macro_rules! implement_tuple {
         ///
         /// A tuple binds elements one after another starting from the first index.
         ///
-        /// [`Statement::column`]: crate::statement::Statement::column
+        /// [`Statement::column`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.column
         ///
         /// # Examples
         ///
@@ -160,7 +168,10 @@ macro_rules! implement_tuple {
             const COUNT: usize = $count;
 
             #[inline]
-            fn bind(&self, stmt: &mut Statement) -> Result<(), Error> {
+            fn bind<Stmt>(&self, stmt: &mut Stmt) -> Result<(), Error>
+            where
+                Stmt: ?Sized + Parameters,
+            {
                 let ($var0, $($var,)*) = self;
                 BindValue::bind_value($var0, stmt, $crate::Index::from_raw($v1))?;
                 $(BindValue::bind_value($var, stmt, $crate::Index::from_raw($v1n))?;)*

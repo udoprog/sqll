@@ -3,7 +3,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::ty;
-use crate::{FromUnsizedColumn, Result, Statement};
+use crate::{Columns, FromUnsizedColumn, Result};
 
 use super::FromColumn;
 
@@ -57,7 +57,10 @@ impl FromColumn<'_> for String {
     type Type = ty::Text;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Text) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Text) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let s = <str>::from_unsized_column(stmt, index)?;
         Ok(String::from(s))
     }
@@ -113,7 +116,10 @@ impl FromColumn<'_> for Vec<u8> {
     type Type = ty::Blob;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Blob) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Blob) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let buf = <[u8]>::from_unsized_column(stmt, index)?;
         Ok(Vec::from(buf))
     }
@@ -170,7 +176,10 @@ impl FromColumn<'_> for Box<str> {
     type Type = ty::Text;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Text) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Text) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let s = <str>::from_unsized_column(stmt, index)?;
         Ok(Box::from(s))
     }
@@ -227,7 +236,10 @@ impl FromColumn<'_> for Box<[u8]> {
     type Type = ty::Blob;
 
     #[inline]
-    fn from_column(stmt: &Statement, index: ty::Blob) -> Result<Self> {
+    fn from_column<S>(stmt: &S, index: ty::Blob) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let buf = <[u8]>::from_unsized_column(stmt, index)?;
         Ok(Box::from(buf))
     }

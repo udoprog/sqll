@@ -4,8 +4,8 @@
 
 use anyhow::Result;
 use sqll::{
-    Bind, Code, Connection, Error, FixedBlob, FixedText, FromColumn, Null, OpenOptions, OwnedValue,
-    Ref, Row, Statement, Statements, Text, TypedRow, TypedStatement, ty,
+    Bind, Code, Columns, Connection, Error, FixedBlob, FixedText, FromColumn, Null, OpenOptions,
+    OwnedValue, Ref, Row, Statements, Text, TypedRow, TypedStatement, ty,
 };
 
 /// Statements have to be `Send` to be used in a pool.
@@ -36,7 +36,10 @@ struct Custom(i64);
 impl FromColumn<'_> for Custom {
     type Type = ty::Integer;
 
-    fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self, Error> {
+    fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self, Error>
+    where
+        S: ?Sized + Columns,
+    {
         Ok(Self(i64::from_column(stmt, index)?))
     }
 }

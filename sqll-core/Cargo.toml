@@ -1,0 +1,30 @@
+[package]
+name = "sqll-core"
+version = "0.1.0"
+authors = ["John-John Tedro <udoprog@tedro.se>"]
+edition = "2024"
+rust-version = "1.95"
+description = "Stable traits for converting types to and from SQLite values, used by sqll"
+documentation = "https://docs.rs/sqll-core"
+readme = "README.md"
+repository = "https://github.com/udoprog/sqll"
+license = "MIT OR Apache-2.0"
+keywords = ["database", "no_std", "sqlite", "traits"]
+categories = ["database", "no-std"]
+
+[features]
+default = ["std", "derive"]
+std = ["alloc"]
+alloc = []
+derive = ["dep:sqll-macros"]
+
+[dependencies]
+sqll-macros = { version = "0.16.2", path = "../sqll-macros", optional = true }
+
+[dev-dependencies]
+sqll = { path = ".." }
+sqll-sys = { path = "../sqll-sys" }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

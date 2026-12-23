@@ -16,8 +16,8 @@ categories = ["api-bindings", "database"]
 
 [features]
 default = ["std", "derive", "threadsafe", "pool", "typed"]
-std = ["alloc"]
-alloc = []
+std = ["alloc", "sqll-core/std"]
+alloc = ["sqll-core/alloc"]
 derive = ["dep:sqll-macros"]
 bundled = ["sqll-sys/bundled"]
 threadsafe = ["sqll-sys/threadsafe"]
@@ -26,6 +26,7 @@ pool = ["alloc", "tokio/sync", "tokio/rt", "sqll-macros/statements"]
 typed = []
 
 [dependencies]
+sqll-core = { version = "0.1.0", path = "sqll-core", default-features = false }
 sqll-sys = { version = "0.16.2", path = "sqll-sys", default-features = false }
 sqll-macros = { version = "0.16.2", path = "sqll-macros", optional = true }
 tokio = { version = "1.55.0", default-features = false, optional = true }
@@ -61,7 +62,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [workspace]
-members = ["sqll-macros", "sqll-sys", "tools"]
+members = ["sqll-core", "sqll-macros", "sqll-sys", "tools"]
 
 # Full debug info makes builds several times larger. A backtrace still has its
 # lines in these crates, and function names elsewhere.

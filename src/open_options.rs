@@ -786,7 +786,10 @@ impl OpenOptions {
             let raw = raw.assume_init();
 
             if code != ffi::SQLITE_OK {
-                let error = Error::new(Code::new(code), c_to_error_text(ffi::sqlite3_errmsg(raw)));
+                let error = Error::new(
+                    Code::from_raw(code),
+                    c_to_error_text(ffi::sqlite3_errmsg(raw)),
+                );
                 ffi::sqlite3_close_v2(raw);
                 return Err(error);
             }

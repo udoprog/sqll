@@ -12,7 +12,7 @@ pub struct Column {
 impl Column {
     /// The first column index used when reading values from a [`Statement`].
     ///
-    /// [`Statement`]: crate::Statement
+    /// [`Statement`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html
     pub const FIRST: Self = Self::from_raw(0);
 
     /// Construct a column from its raw representation.
@@ -20,17 +20,32 @@ impl Column {
         Self { raw }
     }
 
+    /// Get the raw representation of the column.
     #[inline]
-    pub(crate) const fn raw(&self) -> c_int {
+    pub const fn raw(&self) -> c_int {
         self.raw
     }
 }
 
+/// Convert from a zero-based index.
+///
+/// An index which is too large for SQLite becomes the largest one, which is out
+/// of range for every statement.
+///
+/// # Examples
+///
+/// ```
+/// use core::ffi::c_int;
+/// use sqll::Column;
+///
+/// assert_eq!(Column::from(1), Column::from_raw(1));
+/// assert_eq!(Column::from(usize::MAX), Column::from_raw(c_int::MAX));
+/// ```
 impl From<usize> for Column {
     #[inline]
     fn from(value: usize) -> Self {
         Column {
-            raw: value as c_int,
+            raw: c_int::try_from(value).unwrap_or(c_int::MAX),
         }
     }
 }

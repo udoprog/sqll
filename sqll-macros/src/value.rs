@@ -16,6 +16,7 @@ use syn::{
     Generics, Ident, Lifetime, LifetimeParam, Lit, LitStr, Member, Path, Type, UnOp, Variant,
 };
 
+use crate::krate::{self, Krate};
 use crate::marker;
 
 #[derive(Clone, Copy)]
@@ -33,10 +34,10 @@ impl What {
     }
 }
 
-pub(super) fn expand(input: TokenStream, what: What) -> TokenStream {
+pub(super) fn expand(input: TokenStream, what: What, krate: Krate) -> TokenStream {
     let mut errors = Vec::new();
 
-    match inner(&mut errors, input, what) {
+    match inner(&mut errors, input, what, krate) {
         Some(stream) if errors.is_empty() => stream,
         _ => {
             let mut out = TokenStream::new();
@@ -119,7 +120,12 @@ struct Attrs {
     transparent: Option<Span>,
 }
 
-fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<TokenStream> {
+fn inner(
+    errors: &mut Vec<Error>,
+    input: TokenStream,
+    what: What,
+    krate: Krate,
+) -> Option<TokenStream> {
     let input: DeriveInput = match syn::parse2(input) {
         Ok(input) => input,
         Err(err) => {
@@ -129,7 +135,7 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
     };
 
     let mut attrs = Attrs {
-        crate_path: syn::parse_quote!(::sqll),
+        crate_path: krate.default_path(),
         marker: None,
         mode: None,
         rename_all: None,
@@ -143,7 +149,7 @@ fn inner(errors: &mut Vec<Error>, input: TokenStream, what: What) -> Option<Toke
 
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("crate") {
-                attrs.crate_path = meta.value()?.parse()?;
+                attrs.crate_path = krate::parse(&meta)?;
                 return Ok(());
             }
 
@@ -333,7 +339,7 @@ fn expand_struct(
     match what {
         What::FromColumn => {
             let result = tokens.path(&["Result"]);
-            let statement = tokens.path(&["Statement"]);
+            let columns_t = tokens.path(&["Columns"]);
             let from_column_t = tokens.path(&["FromColumn"]);
             let (lt, mut impl_generics) = stmt_lifetime(&input.generics);
 
@@ -351,7 +357,10 @@ fn expand_struct(
                     type Type = <#ty as #from_column_t<#lt>>::Type;
 
                     #[inline]
-                    fn from_column(stmt: &#lt #statement, index: Self::Type) -> #result<Self> {
+                    fn from_column<__S>(stmt: &#lt __S, index: Self::Type) -> #result<Self>
+                    where
+                        __S: ?Sized + #columns_t,
+                    {
                         #result::Ok(Self {
                             #member: <#ty as #from_column_t<#lt>>::from_column(stmt, index)?,
                         })
@@ -389,7 +398,7 @@ fn bind_value_impls(
     let bind_value_t = tokens.path(&["BindValue"]);
     let index_t = tokens.path(&["Index"]);
     let result = tokens.path(&["Result"]);
-    let statement = tokens.path(&["Statement"]);
+    let parameters_t = tokens.path(&["Parameters"]);
 
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
 
@@ -397,7 +406,10 @@ fn bind_value_impls(
         #[automatically_derived]
         impl #impl_generics #bind_value_t for #ident #ty_generics #where_clause {
             #[inline]
-            fn bind_value(&self, stmt: &mut #statement, index: #index_t) -> #result<()> {
+            fn bind_value<__S>(&self, stmt: &mut __S, index: #index_t) -> #result<()>
+            where
+                __S: ?Sized + #parameters_t,
+            {
                 #body
             }
         }
@@ -407,7 +419,10 @@ fn bind_value_impls(
             const COUNT: usize = 1;
 
             #[inline]
-            fn bind(&self, stmt: &mut #statement) -> #result<()> {
+            fn bind<__S>(&self, stmt: &mut __S) -> #result<()>
+            where
+                __S: ?Sized + #parameters_t,
+            {
                 <Self as #bind_value_t>::bind_value(self, stmt, #index_t::BIND)
             }
         }
@@ -659,7 +674,7 @@ fn expand_enum(
     match what {
         What::FromColumn => {
             let result = tokens.path(&["Result"]);
-            let statement = tokens.path(&["Statement"]);
+            let columns_t = tokens.path(&["Columns"]);
             let from_column_t = tokens.path(&["FromColumn"]);
             let error = tokens.path(&["Error"]);
             let (lt, impl_generics) = stmt_lifetime(&input.generics);
@@ -696,7 +711,10 @@ fn expand_enum(
                     type Type = #ty;
 
                     #[inline]
-                    fn from_column(stmt: &#lt #statement, index: #ty) -> #result<Self> {
+                    fn from_column<__S>(stmt: &#lt __S, index: #ty) -> #result<Self>
+                    where
+                        __S: ?Sized + #columns_t,
+                    {
                         match <#read as #from_column_t<#lt>>::from_column(stmt, index)? {
                             #(#arms)*
                             #fallback

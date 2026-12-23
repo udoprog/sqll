@@ -3,13 +3,15 @@ use alloc::vec::Vec;
 
 use crate::ty;
 use crate::value::Kind;
-use crate::{Bind, BindValue, Error, FromColumn, Index, Null, Result, Statement, Value, ValueType};
+use crate::{
+    Bind, BindValue, Columns, Error, FromColumn, Index, Null, Parameters, Result, Value, ValueType,
+};
 
 /// An owned dynamic value, which unlike [`Value`] can also be `NULL`.
 ///
 /// This implements [`BindValue`] and [`FromColumn`], so it can be used to
 /// collect parameters of different types while composing SQL at runtime and
-/// bind them with [`Statement::bind_iter`], or to read a column of any type
+/// bind them with [`Statement::bind_iter`](https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind_iter), or to read a column of any type
 /// including `NULL`.
 ///
 /// Text is stored as a [`String`], so reading text which is not valid UTF-8
@@ -151,7 +153,10 @@ impl OwnedValue {
 /// ```
 impl BindValue for OwnedValue {
     #[inline]
-    fn bind_value(&self, stmt: &mut Statement, index: Index) -> Result<()> {
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         match self {
             Self::Null => Null.bind_value(stmt, index),
             Self::Integer(value) => value.bind_value(stmt, index),
@@ -187,7 +192,10 @@ impl Bind for OwnedValue {
     const COUNT: usize = 1;
 
     #[inline]
-    fn bind(&self, stmt: &mut Statement) -> Result<()> {
+    fn bind<S>(&self, stmt: &mut S) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
         self.bind_value(stmt, Index::BIND)
     }
 }
@@ -228,7 +236,10 @@ impl<'stmt> FromColumn<'stmt> for OwnedValue {
     type Type = ty::Nullable<ty::Any>;
 
     #[inline]
-    fn from_column(stmt: &'stmt Statement, index: Self::Type) -> Result<Self> {
+    fn from_column<S>(stmt: &'stmt S, index: Self::Type) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
         let Some(value) = Option::<Value<'stmt>>::from_column(stmt, index)? else {
             return Ok(Self::Null);
         };

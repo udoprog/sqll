@@ -16,7 +16,7 @@ impl Index {
     /// This is useful when implementing [`Bind`] for a primitive type which
     /// implements [`BindValue`].
     ///
-    /// [`Statement`]: crate::Statement
+    /// [`Statement`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html
     /// [`Bind`]: crate::Bind
     /// [`BindValue`]: crate::BindValue
     pub const BIND: Self = Self::from_raw(1);
@@ -27,20 +27,36 @@ impl Index {
         Self { raw }
     }
 
+    /// Get the raw representation of the index.
     #[inline]
-    pub(crate) const fn raw(&self) -> c_int {
+    pub const fn raw(&self) -> c_int {
         self.raw
     }
 }
 
 /// Add implementation for [`Index`] to allow incrementing the index.
+///
+/// This saturates at the largest index, which is out of range for every
+/// statement.
+///
+/// # Examples
+///
+/// ```
+/// use core::ffi::c_int;
+/// use sqll::Index;
+///
+/// assert_eq!(Index::BIND + 1, Index::from_raw(2));
+/// assert_eq!(Index::BIND + usize::MAX, Index::from_raw(c_int::MAX));
+/// ```
 impl Add<usize> for Index {
     type Output = Self;
 
     #[inline]
     fn add(self, rhs: usize) -> Self::Output {
+        let rhs = c_int::try_from(rhs).unwrap_or(c_int::MAX);
+
         Index {
-            raw: self.raw + rhs as c_int,
+            raw: self.raw.saturating_add(rhs),
         }
     }
 }

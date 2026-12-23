@@ -262,6 +262,15 @@ sqlite library in use. See the [`tokio_async` example] for how to do this.
 
 <br>
 
+## Integrating with `sqll`
+
+A library which wants its types to work with this crate should depend on
+[`sqll-core`] instead. It has the [`Bind`], [`BindValue`], [`FromColumn`]
+and [`Row`] traits and their derives, does not depend on SQLite, and does not
+get a new version when SQLite does. Everything in it is also exported here.
+
+<br>
+
 ## Features
 
 The default features are `std`, `derive`, `threadsafe`, `pool` and `typed`.
@@ -385,6 +394,7 @@ have been copied under the MIT license.
 [`Row`]: https://docs.rs/sqll/latest/sqll/trait.Row.html
 [`Schema`]: https://docs.rs/sqll/latest/sqll/struct.Schema.html
 [`sqlite` crate]: https://github.com/stainless-steel/sqlite
+[`sqll-core`]: https://docs.rs/sqll-core
 [`sqll-sys`]: https://crates.io/crates/sqll-sys
 [`Statement::into_send`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.into_send
 [`Statement`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html

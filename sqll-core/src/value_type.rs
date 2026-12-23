@@ -1,8 +1,6 @@
 use core::ffi::c_int;
 use core::fmt;
 
-use crate::ffi;
-
 /// The type of a value.
 ///
 /// This type exists in contrast to [`Type`], which is a compile-time trait
@@ -11,7 +9,7 @@ use crate::ffi;
 /// See [`Statement::column_type`] and [`Value::column_type`].
 ///
 /// [`Type`]: crate::ty::Type
-/// [`Statement::column_type`]: crate::Statement::column_type
+/// [`Statement::column_type`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.column_type
 /// [`Value::column_type`]: crate::Value::column_type
 ///
 /// # Examples
@@ -41,9 +39,17 @@ pub struct ValueType {
 }
 
 impl ValueType {
-    /// Construct from a raw type.
+    /// Construct from one of the fundamental datatypes of SQLite.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sqll::ValueType;
+    ///
+    /// assert_eq!(ValueType::from_raw(1), ValueType::INTEGER);
+    /// ```
     #[inline]
-    pub(crate) const fn new(raw: c_int) -> Self {
+    pub const fn from_raw(raw: c_int) -> Self {
         Self { raw }
     }
 
@@ -75,7 +81,7 @@ impl ValueType {
     /// assert!(select.step()?.is_done());
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    pub const INTEGER: Self = Self::new(ffi::SQLITE_INTEGER);
+    pub const INTEGER: Self = Self::from_raw(1);
 
     /// The floating-point type.
     ///
@@ -105,7 +111,7 @@ impl ValueType {
     /// assert!(select.step()?.is_done());
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    pub const FLOAT: Self = Self::new(ffi::SQLITE_FLOAT);
+    pub const FLOAT: Self = Self::from_raw(2);
 
     /// The text type.
     ///
@@ -136,7 +142,7 @@ impl ValueType {
     /// assert!(select.step()?.is_done());
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    pub const TEXT: Self = Self::new(ffi::SQLITE_TEXT);
+    pub const TEXT: Self = Self::from_raw(3);
 
     /// The blob type.
     ///
@@ -166,7 +172,7 @@ impl ValueType {
     /// assert!(select.step()?.is_done());
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    pub const BLOB: Self = Self::new(ffi::SQLITE_BLOB);
+    pub const BLOB: Self = Self::from_raw(4);
 
     /// The null type.
     ///
@@ -191,7 +197,7 @@ impl ValueType {
     /// assert!(select.step()?.is_done());
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    pub const NULL: Self = Self::new(ffi::SQLITE_NULL);
+    pub const NULL: Self = Self::from_raw(5);
 }
 
 /// Display implementation for [`ValueType`].
@@ -210,13 +216,13 @@ impl ValueType {
 impl fmt::Display for ValueType {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.raw {
-            ffi::SQLITE_BLOB => write!(f, "BLOB"),
-            ffi::SQLITE_TEXT => write!(f, "TEXT"),
-            ffi::SQLITE_FLOAT => write!(f, "FLOAT"),
-            ffi::SQLITE_INTEGER => write!(f, "INTEGER"),
-            ffi::SQLITE_NULL => write!(f, "NULL"),
-            raw => write!(f, "UNKNOWN({raw})"),
+        match *self {
+            Self::BLOB => write!(f, "BLOB"),
+            Self::TEXT => write!(f, "TEXT"),
+            Self::FLOAT => write!(f, "FLOAT"),
+            Self::INTEGER => write!(f, "INTEGER"),
+            Self::NULL => write!(f, "NULL"),
+            Self { raw } => write!(f, "UNKNOWN({raw})"),
         }
     }
 }
@@ -224,13 +230,6 @@ impl fmt::Display for ValueType {
 impl fmt::Debug for ValueType {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.raw {
-            ffi::SQLITE_BLOB => write!(f, "BLOB"),
-            ffi::SQLITE_TEXT => write!(f, "TEXT"),
-            ffi::SQLITE_FLOAT => write!(f, "FLOAT"),
-            ffi::SQLITE_INTEGER => write!(f, "INTEGER"),
-            ffi::SQLITE_NULL => write!(f, "NULL"),
-            raw => write!(f, "UNKNOWN({raw})"),
-        }
+        fmt::Display::fmt(self, f)
     }
 }

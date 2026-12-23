@@ -4,7 +4,9 @@ use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
-use syn::{Error, Expr, ExprLit, Ident, ItemStruct, Lit, LitStr, Member, Path};
+use syn::{Error, Expr, ExprLit, Ident, ItemStruct, Lit, LitStr, Member};
+
+use crate::krate::{self, Krate};
 
 pub(super) struct Ctxt {
     errors: RefCell<Vec<Error>>,
@@ -64,7 +66,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
 
     let mut read_only = false;
     let mut lazy = false;
-    let mut crate_path: Path = syn::parse_quote!(::sqll);
+    let mut crate_path = Krate::Sqll.default_path();
 
     for a in &st.attrs {
         if !a.path().is_ident("sql") {
@@ -83,7 +85,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
             }
 
             if s.path.is_ident("crate") {
-                crate_path = s.value()?.parse()?;
+                crate_path = krate::parse(&s)?;
                 return Ok(());
             }
 

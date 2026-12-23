@@ -3,77 +3,20 @@ use core::fmt;
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut, Range};
 use core::ptr::NonNull;
+use core::slice;
 
+use sqll_core::__private::read_column;
+
+use crate::bytes;
 #[cfg(feature = "alloc")]
 use crate::connection::HandleRef;
 use crate::ffi;
 use crate::ty::Type;
-use crate::utils::{c_to_error_text, c_to_text};
+use crate::utils::{c_to_error_text, c_to_text, sqlite3_try};
 use crate::{
-    Bind, BindValue, Code, Column, Connection, Error, FromColumn, FromUnsizedColumn, Index,
-    NotThreadSafe, Result, Row, Text, ValueType,
+    Bind, BindValue, Code, Column, Columns as ColumnsTrait, Connection, Error, FromColumn,
+    FromUnsizedColumn, Index, NotThreadSafe, Parameters, Result, Row, Text, ValueType,
 };
-
-/// A marker type representing NULL.
-///
-/// This is both a value and type marker through [`Type`] representing NULL.
-///
-/// This can be used in [`BindValue`] and [`FromColumn`] when a NULL value is
-/// expected.
-///
-/// To optionally support NULL values, consider using `Option<T>` instead.
-///
-/// See [`Statement::bind_value`] and [`Statement::column`].
-///
-/// # Examples
-///
-/// ```
-/// use sqll::{Connection, Null};
-///
-/// let c = Connection::open_in_memory()?;
-///
-/// c.execute(r#"
-///     CREATE TABLE test (value);
-///
-///     INSERT INTO test (value) VALUES (NULL);
-/// "#)?;
-///
-/// let mut select = c.prepare("SELECT value FROM test")?;
-/// assert_eq!(select.iter::<Null>().collect::<Result<Vec<_>, _>>()?, [Null]);
-/// # Ok::<_, sqll::Error>(())
-/// ```
-///
-/// Using as a type in a [`FromColumn`] implementation:
-///
-/// ```
-/// use sqll::{Connection, FromColumn, Result, Statement, Null};
-///
-/// struct MyNull(Null);
-///
-/// impl FromColumn<'_> for MyNull {
-///     type Type = Null;
-///
-///     #[inline]
-///     fn from_column(stmt: &Statement, _: Self::Type) -> Result<Self> {
-///         Ok(MyNull(Null))
-///     }
-/// }
-///
-/// let c = Connection::open_in_memory()?;
-///
-/// c.execute(r#"
-///     CREATE TABLE test (value INTEGER);
-///
-///     INSERT INTO test (value) VALUES (NULL);
-/// "#)?;
-///
-/// let mut stmt = c.prepare("SELECT value FROM test")?;
-///
-/// assert!(matches!(stmt.next::<MyNull>()?, Some(MyNull(..))));
-/// # Ok::<_, sqll::Error>(())
-/// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub struct Null;
 
 /// The state after stepping a statement.
 ///
@@ -648,7 +591,7 @@ impl Statement {
             match ffi::sqlite3_step(self.raw.as_ptr()) {
                 ffi::SQLITE_ROW => Ok(State::Row),
                 ffi::SQLITE_DONE => Ok(State::Done),
-                code => Err(Error::new(Code::new(code), self.error_message())),
+                code => Err(Error::new(Code::from_raw(code), self.error_message())),
             }
         }
     }
@@ -1592,7 +1535,7 @@ impl Statement {
     #[inline]
     pub fn column_type(&self, column: impl Into<Column>) -> ValueType {
         let column = column.into();
-        unsafe { ValueType::new(ffi::sqlite3_column_type(self.raw.as_ptr(), column.raw())) }
+        unsafe { ValueType::from_raw(ffi::sqlite3_column_type(self.raw.as_ptr(), column.raw())) }
     }
 
     /// Return the name for a bind parameter if it exists.
@@ -1713,7 +1656,7 @@ impl Statement {
     where
         T: FromColumn<'stmt>,
     {
-        crate::ty::read_column(self, column.into())
+        read_column(self, column.into())
     }
 
     /// Borrow a value from a column using the [`FromUnsizedColumn`] trait.
@@ -1758,6 +1701,187 @@ impl Statement {
         let index = T::Type::check(self, column)?;
         T::from_unsized_column(self, index)
     }
+}
+
+impl Parameters for Statement {
+    #[inline]
+    fn bind_parameter_index(&self, parameter: &CStr) -> Option<Index> {
+        Statement::bind_parameter_index(self, parameter)
+    }
+
+    #[inline]
+    fn bind_null(&mut self, index: Index) -> Result<()> {
+        unsafe {
+            sqlite3_try!(self, ffi::sqlite3_bind_null(self.as_ptr_mut(), index.raw()));
+        }
+
+        Ok(())
+    }
+
+    #[inline]
+    fn bind_integer(&mut self, index: Index, value: i64) -> Result<()> {
+        unsafe {
+            sqlite3_try!(
+                self,
+                ffi::sqlite3_bind_int64(self.as_ptr_mut(), index.raw(), value)
+            );
+        }
+
+        Ok(())
+    }
+
+    #[inline]
+    fn bind_float(&mut self, index: Index, value: f64) -> Result<()> {
+        unsafe {
+            sqlite3_try!(
+                self,
+                ffi::sqlite3_bind_double(self.as_ptr_mut(), index.raw(), value)
+            );
+        }
+
+        Ok(())
+    }
+
+    #[inline]
+    fn bind_text(&mut self, index: Index, value: &Text) -> Result<()> {
+        let (ptr, len, dealloc) = bytes::alloc(value.as_bytes())?;
+
+        unsafe {
+            sqlite3_try!(
+                self,
+                ffi::sqlite3_bind_text(self.as_ptr_mut(), index.raw(), ptr.cast(), len, dealloc)
+            );
+        }
+
+        Ok(())
+    }
+
+    #[inline]
+    fn bind_blob(&mut self, index: Index, value: &[u8]) -> Result<()> {
+        let (ptr, len, dealloc) = bytes::alloc(value)?;
+
+        unsafe {
+            sqlite3_try!(
+                self,
+                ffi::sqlite3_bind_blob(self.as_ptr_mut(), index.raw(), ptr, len, dealloc)
+            );
+        }
+
+        Ok(())
+    }
+}
+
+impl ColumnsTrait for Statement {
+    #[inline]
+    fn column_type(&self, column: Column) -> ValueType {
+        Statement::column_type(self, column)
+    }
+
+    #[inline]
+    fn column_name(&self, column: Column) -> Option<&Text> {
+        Statement::column_name(self, column)
+    }
+
+    #[inline]
+    fn column_len(&mut self, column: Column) -> Result<usize> {
+        // NB: This will force an internal conversion to UTF-8 if the column is
+        // stored in UTF-16.
+        let len = unsafe { ffi::sqlite3_column_bytes(self.as_ptr(), column.raw()) };
+        check_len(self, column, len)
+    }
+
+    #[inline]
+    fn column_integer(&self, column: Column) -> Result<i64> {
+        Ok(unsafe { ffi::sqlite3_column_int64(self.as_ptr(), column.raw()) })
+    }
+
+    #[inline]
+    fn column_float(&self, column: Column) -> Result<f64> {
+        Ok(unsafe { ffi::sqlite3_column_double(self.as_ptr(), column.raw()) })
+    }
+
+    #[inline]
+    fn column_text(&self, column: Column) -> Result<&Text> {
+        // SAFETY: `TEXT` is one of the supported types.
+        let text = unsafe { column_bytes(self, column, ValueType::TEXT)? };
+        Ok(Text::from_bytes(text))
+    }
+
+    #[inline]
+    fn column_blob(&self, column: Column) -> Result<&[u8]> {
+        // SAFETY: `BLOB` is one of the supported types.
+        unsafe { column_bytes(self, column, ValueType::BLOB) }
+    }
+}
+
+/// Load the bytes of a `TEXT` or `BLOB` column.
+///
+/// This does not trust that the column has been checked, since type tokens can
+/// be held onto past a call to [`Statement::step`] or used with a different
+/// statement than the one they were checked against. Instead the column type is
+/// checked again and the length is read from the current row.
+///
+/// The type check is what prevents auto-conversion, which could otherwise
+/// invalidate references previously borrowed from the same column. For a
+/// column which has already been checked with [`Type::check`] on the current
+/// row, no conversion takes place.
+///
+/// # Safety
+///
+/// `expected` must be either [`ValueType::TEXT`] or [`ValueType::BLOB`].
+#[inline]
+unsafe fn column_bytes(stmt: &Statement, column: Column, expected: ValueType) -> Result<&[u8]> {
+    let actual = stmt.column_type(column);
+
+    if actual != expected {
+        return Err(
+            Error::mismatch(format_args!("expected {expected} but found {actual}"))
+                .with_column(stmt, column),
+        );
+    }
+
+    unsafe {
+        // NB: Per documentation, the pointer must be loaded before the
+        // length, since loading text might cause a conversion of the
+        // underlying representation, like from UTF-16 to UTF-8.
+        let ptr = if expected == ValueType::TEXT {
+            ffi::sqlite3_column_text(stmt.as_ptr(), column.raw())
+        } else {
+            ffi::sqlite3_column_blob(stmt.as_ptr(), column.raw()).cast::<u8>()
+        };
+
+        let len = ffi::sqlite3_column_bytes(stmt.as_ptr(), column.raw());
+        let len = check_len(stmt, column, len)?;
+
+        if ptr.is_null() {
+            // NB: Per documentation, an empty blob is returned as a null
+            // pointer. A null pointer with a non-zero length would be an
+            // allocation failure.
+            if len == 0 {
+                return Ok(&[]);
+            }
+
+            return Err(Error::new(
+                Code::NOMEM,
+                "failed to load column, out of memory",
+            ));
+        }
+
+        Ok(slice::from_raw_parts(ptr, len))
+    }
+}
+
+// This is unlikely to not be optimized out, but for the off chance we still
+// keep it.
+#[inline]
+fn check_len(stmt: &Statement, column: Column, len: c_int) -> Result<usize> {
+    usize::try_from(len).map_err(|_| {
+        Error::new(
+            Code::ERROR,
+            format_args!("column size {len} exceeds addressable memory"),
+        )
+        .with_column(stmt, column)
+    })
 }
 
 impl Drop for Statement {

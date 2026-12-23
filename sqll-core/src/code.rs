@@ -1,13 +1,6 @@
 use core::ffi::c_int;
 use core::fmt;
 
-#[cfg(not(feature = "alloc"))]
-use crate::Text;
-#[cfg(not(feature = "alloc"))]
-use crate::ffi;
-#[cfg(not(feature = "alloc"))]
-use crate::utils::c_to_error_text;
-
 /// Error code.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(transparent)]
@@ -16,10 +9,25 @@ pub struct Code {
 }
 
 impl Code {
-    /// Construct a new code from the specified raw code.
+    /// Construct a code from its raw representation.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use sqll::Code;
+    ///
+    /// assert_eq!(Code::from_raw(5), Code::BUSY);
+    /// assert_eq!(Code::BUSY.raw(), 5);
+    /// ```
     #[inline]
-    pub(crate) const fn new(raw: c_int) -> Self {
+    pub const fn from_raw(raw: c_int) -> Self {
         Self { raw }
+    }
+
+    /// Get the raw representation of the code.
+    #[inline]
+    pub const fn raw(self) -> c_int {
+        self.raw
     }
 
     /// Get the base code this error code belongs to.
@@ -40,7 +48,7 @@ impl Code {
     /// ```
     #[inline]
     pub fn base(self) -> Self {
-        Self::new(self.raw & 0xff)
+        Self::from_raw(self.raw & 0xff)
     }
 
     /// Test if this code is in the [`Code::BUSY`] or [`Code::LOCKED`] family.
@@ -54,7 +62,7 @@ impl Code {
     /// not [extended result codes] are enabled.
     ///
     /// [base]: Code::base
-    /// [extended result codes]: crate::OpenOptions::extended_result_codes
+    /// [extended result codes]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.extended_result_codes
     ///
     /// # Examples
     ///
@@ -78,7 +86,7 @@ impl Code {
     /// not [extended result codes] are enabled.
     ///
     /// [base]: Code::base
-    /// [extended result codes]: crate::OpenOptions::extended_result_codes
+    /// [extended result codes]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.extended_result_codes
     ///
     /// # Examples
     ///
@@ -101,7 +109,7 @@ impl Code {
     /// not [extended result codes] are enabled.
     ///
     /// [base]: Code::base
-    /// [extended result codes]: crate::OpenOptions::extended_result_codes
+    /// [extended result codes]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.extended_result_codes
     ///
     /// # Examples
     ///
@@ -116,10 +124,46 @@ impl Code {
         self.base() == Self::FULL
     }
 
-    /// Get the error message associated with this code.
-    #[cfg(not(feature = "alloc"))]
-    pub(crate) fn message(&self) -> &Text {
-        unsafe { c_to_error_text(ffi::sqlite3_errstr(self.raw)) }
+    /// Get the message SQLite has for this code.
+    ///
+    /// These are the messages of `sqlite3_errstr`.
+    #[cfg(any(test, not(feature = "alloc")))]
+    pub(crate) fn message(self) -> &'static str {
+        match self {
+            Self::ABORT_ROLLBACK => return "abort due to ROLLBACK",
+            Self::ROW => return "another row available",
+            Self::DONE => return "no more rows available",
+            _ => {}
+        }
+
+        match self.base() {
+            Self::OK => "not an error",
+            Self::ERROR => "SQL logic error",
+            Self::PERM => "access permission denied",
+            Self::ABORT => "query aborted",
+            Self::BUSY => "database is locked",
+            Self::LOCKED => "database table is locked",
+            Self::NOMEM => "out of memory",
+            Self::READONLY => "attempt to write a readonly database",
+            Self::INTERRUPT => "interrupted",
+            Self::IOERR => "disk I/O error",
+            Self::CORRUPT => "database disk image is malformed",
+            Self::NOTFOUND => "unknown operation",
+            Self::FULL => "database or disk is full",
+            Self::CANTOPEN => "unable to open database file",
+            Self::PROTOCOL => "locking protocol",
+            Self::SCHEMA => "database schema has changed",
+            Self::TOOBIG => "string or blob too big",
+            Self::CONSTRAINT => "constraint failed",
+            Self::MISMATCH => "datatype mismatch",
+            Self::MISUSE => "bad parameter or other API misuse",
+            Self::AUTH => "authorization denied",
+            Self::RANGE => "column index out of range",
+            Self::NOTADB => "file is not a database",
+            Self::NOTICE => "notification message",
+            Self::WARNING => "warning message",
+            _ => "unknown error",
+        }
     }
 }
 
@@ -131,7 +175,7 @@ macro_rules! codes {
         impl Code {
             $(
                 $(#[doc = $doc])*
-                $vis const $name: Code = Code::new($value);
+                $vis const $name: Code = Code::from_raw($value);
             )*
         }
 
@@ -221,11 +265,11 @@ codes! {
     pub const WARNING = 28;
     /// [`Statement::step`] has another row ready.
     ///
-    /// [`Statement::step`]: crate::Statement::step
+    /// [`Statement::step`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.step
     pub const ROW = 100;
     /// [`Statement::step`] has finished executing.
     ///
-    /// [`Statement::step`]: crate::Statement::step
+    /// [`Statement::step`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.step
     pub const DONE = 101;
     pub const ERROR_MISSING_COLLSEQ = Self::ERROR.raw | (1 << 8);
     pub const ERROR_RETRY = Self::ERROR.raw | (2 << 8);
@@ -309,4 +353,21 @@ codes! {
     pub const AUTH_USER = Self::AUTH.raw | (1 << 8);
     pub const OK_LOAD_PERMANENTLY = Self::OK.raw | (1 << 8);
     pub const OK_SYMLINK = Self::OK.raw | (2 << 8);
+}
+
+#[cfg(test)]
+mod tests {
+    use core::ffi::CStr;
+
+    use super::Code;
+
+    #[test]
+    fn messages_match_sqlite() {
+        for raw in 0..0x3000 {
+            let code = Code::from_raw(raw);
+            // SAFETY: SQLite returns a static string for every code.
+            let expected = unsafe { CStr::from_ptr(sqll_sys::sqlite3_errstr(raw)) };
+            assert_eq!(code.message(), expected.to_str().unwrap(), "{code}");
+        }
+    }
 }

@@ -1,15 +1,15 @@
 use crate::ty::Type;
 use crate::utils::repeat;
-use crate::{Column, Error, FromColumn, Statement};
+use crate::{Column, Columns, Error, FromColumn};
 
-/// This allows a type to be constructed from a [`Statement`] using [`next`],
+/// This allows a type to be constructed from a [`Statement`](https://docs.rs/sqll/latest/sqll/struct.Statement.html) using [`next`],
 /// [`iter`], or [`row`].
 ///
 /// This is typically implemented with the [`Row` derive].
 ///
-/// [`iter`]: Statement::iter
-/// [`next`]: Statement::next
-/// [`row`]: Statement::row
+/// [`iter`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.iter
+/// [`next`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.next
+/// [`row`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.row
 /// [`Row` derive]: derive@crate::Row
 ///
 /// # Safety
@@ -131,7 +131,9 @@ where
     const COUNT: usize;
 
     /// Constructs an instance of `Self` from the given row.
-    fn from_row(stmt: &'stmt mut Statement) -> Result<Self, Error>;
+    fn from_row<S>(stmt: &'stmt mut S) -> Result<Self, Error>
+    where
+        S: ?Sized + Columns;
 }
 
 unsafe impl<'stmt, T> Row<'stmt> for T
@@ -141,7 +143,10 @@ where
     const COUNT: usize = 1;
 
     #[inline]
-    fn from_row(stmt: &'stmt mut Statement) -> Result<Self, Error> {
+    fn from_row<S>(stmt: &'stmt mut S) -> Result<Self, Error>
+    where
+        S: ?Sized + Columns,
+    {
         crate::ty::read_column(stmt, Column::FIRST)
     }
 }
@@ -176,7 +181,10 @@ unsafe impl Row<'_> for () {
     const COUNT: usize = 0;
 
     #[inline]
-    fn from_row(_stmt: &mut Statement) -> Result<Self, Error> {
+    fn from_row<S>(_stmt: &mut S) -> Result<Self, Error>
+    where
+        S: ?Sized + Columns,
+    {
         Ok(())
     }
 }
@@ -188,7 +196,7 @@ macro_rules! implement_tuple {
         /// A tuple reads elements one after another, starting at the first
         /// index.
         ///
-        /// [`Statement::column`]: crate::statement::Statement::column
+        /// [`Statement::column`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.column
         ///
         /// # Examples
         ///
@@ -217,10 +225,13 @@ macro_rules! implement_tuple {
             const COUNT: usize = $count;
 
             #[inline]
-            fn from_row(stmt: &'stmt mut Statement) -> Result<Self, Error> {
+            fn from_row<Stmt>(stmt: &'stmt mut Stmt) -> Result<Self, Error>
+            where
+                Stmt: ?Sized + Columns,
+            {
                 let $var0 = <$ty0>::Type::check(stmt, $crate::Column::from($value0))?;
                 $(let $var = <$ty>::Type::check(stmt, $crate::Column::from($value0n))?;)*
-                let stmt: &'stmt Statement = stmt;
+                let stmt: &'stmt Stmt = stmt;
                 let $var0 = <$ty0>::from_column(stmt, $var0)
                     .map_err(|e| e.with_column(stmt, $crate::Column::from($value0)))?;
                 $(let $var = <$ty>::from_column(stmt, $var)

@@ -23,7 +23,7 @@ mod sealed {
 /// returned:
 ///
 /// ```
-/// use sqll::{Connection, Code, FromColumn, Statement, Result};
+/// use sqll::{Connection, Code, FromColumn, Columns, Result};
 /// use sqll::ty;
 ///
 /// #[derive(Debug)]
@@ -33,7 +33,10 @@ mod sealed {
 ///     type Type = ty::Integer;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Integer) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Integer) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyType(i64::from_column(stmt, index)?))
 ///     }
 /// }
@@ -56,7 +59,7 @@ mod sealed {
 /// marker.
 ///
 /// ```
-/// use sqll::{Connection, Code, FromColumn, Statement, Result};
+/// use sqll::{Connection, Code, FromColumn, Columns, Result};
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq)]
@@ -66,7 +69,10 @@ mod sealed {
 ///     type Type = ty::Nullable<ty::Integer>;
 ///
 ///     #[inline]
-///     fn from_column(stmt: &Statement, index: ty::Nullable<ty::Integer>) -> Result<Self> {
+///     fn from_column<S>(stmt: &S, index: ty::Nullable<ty::Integer>) -> Result<Self>
+///     where
+///         S: ?Sized + Columns,
+///     {
 ///         Ok(MyType(<_>::from_column(stmt, index)?))
 ///     }
 /// }
