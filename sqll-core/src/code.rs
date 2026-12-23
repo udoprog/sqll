@@ -271,87 +271,169 @@ codes! {
     ///
     /// [`Statement::step`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.step
     pub const DONE = 101;
+    /// A collating sequence could not be found while preparing a statement.
     pub const ERROR_MISSING_COLLSEQ = Self::ERROR.raw | (1 << 8);
+    /// Internal to SQLite, used to retry preparing a statement.
     pub const ERROR_RETRY = Self::ERROR.raw | (2 << 8);
+    /// A read transaction could not be started on a snapshot which is no longer available.
     pub const ERROR_SNAPSHOT = Self::ERROR.raw | (3 << 8);
+    /// The reserved bytes per page do not have the size which an extension needs.
     pub const ERROR_RESERVESIZE = Self::ERROR.raw | (4 << 8);
+    /// The key of an encrypted database is missing or wrong.
     pub const ERROR_KEY = Self::ERROR.raw | (5 << 8);
+    /// The operation could not be performed.
     pub const ERROR_UNABLE = Self::ERROR.raw | (6 << 8);
+    /// Failed to read from a file.
     pub const IOERR_READ = Self::IOERR.raw | (1 << 8);
+    /// Read less from a file than expected.
     pub const IOERR_SHORT_READ = Self::IOERR.raw | (2 << 8);
+    /// Failed to write to a file.
     pub const IOERR_WRITE = Self::IOERR.raw | (3 << 8);
+    /// Failed to flush a file to disk.
     pub const IOERR_FSYNC = Self::IOERR.raw | (4 << 8);
+    /// Failed to flush a directory to disk.
     pub const IOERR_DIR_FSYNC = Self::IOERR.raw | (5 << 8);
+    /// Failed to truncate a file.
     pub const IOERR_TRUNCATE = Self::IOERR.raw | (6 << 8);
+    /// Failed to read the metadata of a file.
     pub const IOERR_FSTAT = Self::IOERR.raw | (7 << 8);
+    /// Failed to unlock a file.
     pub const IOERR_UNLOCK = Self::IOERR.raw | (8 << 8);
+    /// Failed to get a read lock on a file.
     pub const IOERR_RDLOCK = Self::IOERR.raw | (9 << 8);
+    /// Failed to delete a file.
     pub const IOERR_DELETE = Self::IOERR.raw | (10 << 8);
+    /// No longer used.
     pub const IOERR_BLOCKED = Self::IOERR.raw | (11 << 8);
+    /// Ran out of memory in the operating system interface.
     pub const IOERR_NOMEM = Self::IOERR.raw | (12 << 8);
+    /// Failed to check the permissions or existence of a file.
     pub const IOERR_ACCESS = Self::IOERR.raw | (13 << 8);
+    /// Failed to check for a reserved lock.
     pub const IOERR_CHECKRESERVEDLOCK = Self::IOERR.raw | (14 << 8);
+    /// Failed to lock a file.
     pub const IOERR_LOCK = Self::IOERR.raw | (15 << 8);
+    /// Failed to close a file.
     pub const IOERR_CLOSE = Self::IOERR.raw | (16 << 8);
+    /// No longer used.
     pub const IOERR_DIR_CLOSE = Self::IOERR.raw | (17 << 8);
+    /// Failed to open shared memory.
     pub const IOERR_SHMOPEN = Self::IOERR.raw | (18 << 8);
+    /// Failed to resize shared memory.
     pub const IOERR_SHMSIZE = Self::IOERR.raw | (19 << 8);
+    /// No longer used.
     pub const IOERR_SHMLOCK = Self::IOERR.raw | (20 << 8);
+    /// Failed to map shared memory.
     pub const IOERR_SHMMAP = Self::IOERR.raw | (21 << 8);
+    /// Failed to seek in a file.
     pub const IOERR_SEEK = Self::IOERR.raw | (22 << 8);
+    /// Failed to delete a file which does not exist.
     pub const IOERR_DELETE_NOENT = Self::IOERR.raw | (23 << 8);
+    /// Failed to map a file into memory.
     pub const IOERR_MMAP = Self::IOERR.raw | (24 << 8);
+    /// Failed to find a directory for temporary files.
     pub const IOERR_GETTEMPPATH = Self::IOERR.raw | (25 << 8);
+    /// Failed to convert a path.
     pub const IOERR_CONVPATH = Self::IOERR.raw | (26 << 8);
+    /// Reserved for use by extensions.
     pub const IOERR_VNODE = Self::IOERR.raw | (27 << 8);
+    /// Reserved for use by extensions.
     pub const IOERR_AUTH = Self::IOERR.raw | (28 << 8);
+    /// Failed to begin an atomic write.
     pub const IOERR_BEGIN_ATOMIC = Self::IOERR.raw | (29 << 8);
+    /// Failed to commit an atomic write.
     pub const IOERR_COMMIT_ATOMIC = Self::IOERR.raw | (30 << 8);
+    /// Failed to roll back an atomic write.
     pub const IOERR_ROLLBACK_ATOMIC = Self::IOERR.raw | (31 << 8);
+    /// The checksum of a page does not match.
     pub const IOERR_DATA = Self::IOERR.raw | (32 << 8);
+    /// The file system reported that it is corrupt.
     pub const IOERR_CORRUPTFS = Self::IOERR.raw | (33 << 8);
+    /// Failed to read a page of a file which is mapped into memory.
     pub const IOERR_IN_PAGE = Self::IOERR.raw | (34 << 8);
+    /// The key of an encrypted database is wrong.
     pub const IOERR_BADKEY = Self::IOERR.raw | (35 << 8);
+    /// Failed to encrypt or decrypt a page.
     pub const IOERR_CODEC = Self::IOERR.raw | (36 << 8);
+    /// Another connection which shares the same cache holds a lock.
     pub const LOCKED_SHAREDCACHE = Self::LOCKED.raw | (1 << 8);
+    /// A virtual table holds a lock.
     pub const LOCKED_VTAB = Self::LOCKED.raw | (2 << 8);
+    /// Another process is recovering the write-ahead log.
     pub const BUSY_RECOVERY = Self::BUSY.raw | (1 << 8);
+    /// A read transaction can't be upgraded since the database has been written to after it started.
     pub const BUSY_SNAPSHOT = Self::BUSY.raw | (2 << 8);
+    /// A blocking lock timed out.
     pub const BUSY_TIMEOUT = Self::BUSY.raw | (3 << 8);
+    /// No longer used.
     pub const CANTOPEN_NOTEMPDIR = Self::CANTOPEN.raw | (1 << 8);
+    /// The path of the database is a directory.
     pub const CANTOPEN_ISDIR = Self::CANTOPEN.raw | (2 << 8);
+    /// The full path of the database could not be determined.
     pub const CANTOPEN_FULLPATH = Self::CANTOPEN.raw | (3 << 8);
+    /// Failed to convert the path of the database.
     pub const CANTOPEN_CONVPATH = Self::CANTOPEN.raw | (4 << 8);
+    /// Not used.
     pub const CANTOPEN_DIRTYWAL = Self::CANTOPEN.raw | (5 << 8);
+    /// The path is a symbolic link, which is not allowed by the flags used to open it.
     pub const CANTOPEN_SYMLINK = Self::CANTOPEN.raw | (6 << 8);
+    /// The content of a virtual table is corrupt.
     pub const CORRUPT_VTAB = Self::CORRUPT.raw | (1 << 8);
+    /// The `sqlite_sequence` table is corrupt.
     pub const CORRUPT_SEQUENCE = Self::CORRUPT.raw | (2 << 8);
+    /// An entry is missing from an index.
     pub const CORRUPT_INDEX = Self::CORRUPT.raw | (3 << 8);
+    /// The write-ahead log has to be recovered, but the database is read-only.
     pub const READONLY_RECOVERY = Self::READONLY.raw | (1 << 8);
+    /// The shared memory of the write-ahead log is read-only, so a lock can't be taken.
     pub const READONLY_CANTLOCK = Self::READONLY.raw | (2 << 8);
+    /// A journal has to be rolled back, but the database is read-only.
     pub const READONLY_ROLLBACK = Self::READONLY.raw | (3 << 8);
+    /// The database file has been moved since it was opened.
     pub const READONLY_DBMOVED = Self::READONLY.raw | (4 << 8);
+    /// The shared memory of the write-ahead log can't be initialized by this process.
     pub const READONLY_CANTINIT = Self::READONLY.raw | (5 << 8);
+    /// A journal can't be created since the directory of the database is read-only.
     pub const READONLY_DIRECTORY = Self::READONLY.raw | (6 << 8);
+    /// The transaction a statement was part of has been rolled back.
     pub const ABORT_ROLLBACK = Self::ABORT.raw | (2 << 8);
+    /// A `CHECK` constraint failed.
     pub const CONSTRAINT_CHECK = Self::CONSTRAINT.raw | (1 << 8);
+    /// A commit hook caused the transaction to roll back.
     pub const CONSTRAINT_COMMITHOOK = Self::CONSTRAINT.raw | (2 << 8);
+    /// A foreign key constraint failed.
     pub const CONSTRAINT_FOREIGNKEY = Self::CONSTRAINT.raw | (3 << 8);
+    /// Reserved for use by extension functions.
     pub const CONSTRAINT_FUNCTION = Self::CONSTRAINT.raw | (4 << 8);
+    /// A `NOT NULL` constraint failed.
     pub const CONSTRAINT_NOTNULL = Self::CONSTRAINT.raw | (5 << 8);
+    /// A `PRIMARY KEY` constraint failed.
     pub const CONSTRAINT_PRIMARYKEY = Self::CONSTRAINT.raw | (6 << 8);
+    /// A `RAISE` function in a trigger aborted the statement.
     pub const CONSTRAINT_TRIGGER = Self::CONSTRAINT.raw | (7 << 8);
+    /// A `UNIQUE` constraint failed.
     pub const CONSTRAINT_UNIQUE = Self::CONSTRAINT.raw | (8 << 8);
+    /// Reserved for use by virtual tables.
     pub const CONSTRAINT_VTAB = Self::CONSTRAINT.raw | (9 << 8);
+    /// A rowid is not unique.
     pub const CONSTRAINT_ROWID = Self::CONSTRAINT.raw | (10 << 8);
+    /// A trigger tried to delete or change a row in the middle of an update.
     pub const CONSTRAINT_PINNED = Self::CONSTRAINT.raw | (11 << 8);
+    /// A value does not have the type of its column in a `STRICT` table.
     pub const CONSTRAINT_DATATYPE = Self::CONSTRAINT.raw | (12 << 8);
+    /// The write-ahead log has been recovered.
     pub const NOTICE_RECOVER_WAL = Self::NOTICE.raw | (1 << 8);
+    /// A journal has been rolled back.
     pub const NOTICE_RECOVER_ROLLBACK = Self::NOTICE.raw | (2 << 8);
+    /// A notification from the RBU extension.
     pub const NOTICE_RBU = Self::NOTICE.raw | (3 << 8);
+    /// An automatic index has been created.
     pub const WARNING_AUTOINDEX = Self::WARNING.raw | (1 << 8);
+    /// The user is not authorized.
     pub const AUTH_USER = Self::AUTH.raw | (1 << 8);
+    /// An extension stays loaded after the connection is closed.
     pub const OK_LOAD_PERMANENTLY = Self::OK.raw | (1 << 8);
+    /// Internal to SQLite, used when a path contains a symbolic link.
     pub const OK_SYMLINK = Self::OK.raw | (2 << 8);
 }
 
