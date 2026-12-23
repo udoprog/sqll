@@ -17,7 +17,7 @@
 //! query parameters].
 //!
 //! Special consideration needs to be taken about the thread safety of
-//! connections. You can read more about that in the [`Connection`]
+//! connections. You can read more about that in the [`OpenOptions`]
 //! documentation.
 //!
 //! You can find simple examples of this below.
@@ -353,7 +353,7 @@
 //! [`BindValue` derive]: derive@BindValue
 //! [`Bind`]: trait@Bind
 //! [`Code`]: Code
-//! [`Connection`]: Connection#thread-safety
+//! [`Connection`]: Connection
 //! [`Connection::busy_handler`]: Connection::busy_handler
 //! [`Connection::open`]: Connection::open
 //! [`Connection::open_c_str`]: Connection::open_c_str
@@ -373,6 +373,7 @@
 //! [`JournalMode`]: JournalMode
 //! [`Migrations`]: Migrations
 //! [`next`]: Statement::next
+//! [`OpenOptions`]: OpenOptions#thread-safety
 //! [`OpenOptions::no_mutex`]: OpenOptions::no_mutex
 //! [`OpenOptions::no_mutex_unchecked`]: OpenOptions::no_mutex_unchecked
 //! [`OpenOptions::open`]: OpenOptions::open
@@ -400,7 +401,7 @@
 //! [`Row`]: trait@Row
 //! [`Schema`]: Schema
 //! [`sqlite` crate]: https://github.com/stainless-steel/sqlite
-//! [`sqll-core`]: https://docs.rs/sqll-core
+//! [`sqll-core`]: sqll_core
 //! [`sqll-sys`]: https://crates.io/crates/sqll-sys
 //! [`Statement::into_send`]: Statement::into_send
 //! [`Statement`]: Statement

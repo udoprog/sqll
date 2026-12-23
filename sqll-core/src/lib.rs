@@ -59,8 +59,9 @@
 //! # Ok::<_, sqll::Error>(())
 //! ```
 //!
-//! Each derive lists the attributes it supports, and [`sqll`][derives] has examples
-//! of all of them.
+//! The [`Bind`][derive-bind], [`BindValue`][derive-bind-value],
+//! [`FromColumn`][derive-from-column] and [`Row`][derive-row] derives list the
+//! attributes they support, and link to examples of all of them.
 //!
 //! <br>
 //!
@@ -101,10 +102,13 @@
 //! [`BindValue`]: trait@BindValue
 //! [`FromColumn`]: trait@FromColumn
 //! [`Row`]: trait@Row
-//! [`OwnedValue`]: https://docs.rs/sqll-core/latest/sqll_core/struct.OwnedValue.html
+//! [`OwnedValue`]: OwnedValue
 //! [SQLite]: https://www.sqlite.org
 //! [`sqll` crate]: https://docs.rs/sqll
-//! [derives]: https://docs.rs/sqll/latest/sqll/derive.Row.html
+//! [derive-bind]: derive@Bind
+//! [derive-bind-value]: derive@BindValue
+//! [derive-from-column]: derive@FromColumn
+//! [derive-row]: derive@Row
 
 #![no_std]
 #![allow(clippy::module_inception)]

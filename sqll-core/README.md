@@ -54,8 +54,9 @@ let user = stmt.first::<User>(UserId { value: 2 })?;
 assert_eq!(user, Some(User { id: UserId { value: 2 }, name: String::from("Bob") }));
 ```
 
-Each derive lists the attributes it supports, and [`sqll`][derives] has examples
-of all of them.
+The [`Bind`][derive-bind], [`BindValue`][derive-bind-value],
+[`FromColumn`][derive-from-column] and [`Row`][derive-row] derives list the
+attributes they support, and link to examples of all of them.
 
 <br>
 
@@ -103,4 +104,7 @@ These are not covered at all, so don't depend on them:
 [`OwnedValue`]: https://docs.rs/sqll-core/latest/sqll_core/struct.OwnedValue.html
 [SQLite]: https://www.sqlite.org
 [`sqll` crate]: https://docs.rs/sqll
-[derives]: https://docs.rs/sqll/latest/sqll/derive.Row.html
+[derive-bind]: https://docs.rs/sqll-core/latest/sqll_core/derive.Bind.html
+[derive-bind-value]: https://docs.rs/sqll-core/latest/sqll_core/derive.BindValue.html
+[derive-from-column]: https://docs.rs/sqll-core/latest/sqll_core/derive.FromColumn.html
+[derive-row]: https://docs.rs/sqll-core/latest/sqll_core/derive.Row.html

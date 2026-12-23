@@ -20,7 +20,7 @@ statement to be specified, but in turn permits [reading rows] and [binding
 query parameters].
 
 Special consideration needs to be taken about the thread safety of
-connections. You can read more about that in the [`Connection`]
+connections. You can read more about that in the [`OpenOptions`]
 documentation.
 
 You can find simple examples of this below.
@@ -350,7 +350,7 @@ have been copied under the MIT license.
 [`BindValue` derive]: https://docs.rs/sqll/latest/sqll/derive.BindValue.html
 [`Bind`]: https://docs.rs/sqll/latest/sqll/trait.Bind.html
 [`Code`]: https://docs.rs/sqll/latest/sqll/struct.Code.html
-[`Connection`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#thread-safety
+[`Connection`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html
 [`Connection::busy_handler`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.busy_handler
 [`Connection::open`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.open
 [`Connection::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.open_c_str
@@ -370,6 +370,7 @@ have been copied under the MIT license.
 [`JournalMode`]: https://docs.rs/sqll/latest/sqll/enum.JournalMode.html
 [`Migrations`]: https://docs.rs/sqll/latest/sqll/struct.Migrations.html
 [`next`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.next
+[`OpenOptions`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#thread-safety
 [`OpenOptions::no_mutex`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.no_mutex
 [`OpenOptions::no_mutex_unchecked`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.no_mutex_unchecked
 [`OpenOptions::open`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.open
@@ -398,7 +399,7 @@ have been copied under the MIT license.
 [`Row`]: https://docs.rs/sqll/latest/sqll/trait.Row.html
 [`Schema`]: https://docs.rs/sqll/latest/sqll/struct.Schema.html
 [`sqlite` crate]: https://github.com/stainless-steel/sqlite
-[`sqll-core`]: https://docs.rs/sqll-core
+[`sqll-core`]: https://docs.rs/sqll-core/latest/sqll_core/index.html
 [`sqll-sys`]: https://crates.io/crates/sqll-sys
 [`Statement::into_send`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.into_send
 [`Statement`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html
