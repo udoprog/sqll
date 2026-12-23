@@ -6,10 +6,8 @@
 //! cargo run -p tools
 //! ```
 //!
-//! This reads the following files:
-//! * `sqll-sys/sqlite3-version` to determine which API to target.
-//! * `sqll-sys/sqlite3-version-bundled` to determine which version of sqlite3
-//!   to bundle.
+//! This reads `sqll-sys/versions`, where `minimum` is the version whose API is
+//! targeted and `bundled` is the version of sqlite3 to bundle.
 
 mod error;
 

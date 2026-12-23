@@ -7,8 +7,8 @@
 
 Bindings to [sqlite] for [sqll].
 
-Note that the metadata field of this crate specified which version of sqlite
-is provided *if* the `bundled` feature is enabled, like `+sqlite-3.53.4`.
+Note that the metadata field of this crate specifies which version of sqlite
+is provided *if* the `bundled` feature is enabled, like `+sqlite3.55.0`.
 
 <br>
 
@@ -39,6 +39,10 @@ sqlite3 library using the following methods, in order:
 * Calling `vcpkg`. The version of a library found this way is not checked.
   It can be disabled by setting the `VCPKGRS_DISABLE`, `NO_VCPKG` or
   `SQLITE3_NO_VCPKG` environment variables.
+
+When the `bundled` feature is set, every environment variable whose name
+starts with `SQLITE_` is passed to the C compiler as a define. So setting
+`SQLITE_ENABLE_FTS5=1` builds sqlite with full-text search.
 
 <br>
 
