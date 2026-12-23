@@ -87,12 +87,12 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - uses: dtolnay/rust-toolchain@stable
-    - run: cargo test -p sqll -p sqll-core -p sqll-macros --all-targets
+    - run: cargo test -p sqll -p sqll-core -p sqll-core-macros -p sqll-macros --all-targets
       if: runner.os == 'Linux'
-    - run: cargo test -p sqll -p sqll-core -p sqll-macros --doc
+    - run: cargo test -p sqll -p sqll-core -p sqll-core-macros -p sqll-macros --doc
       if: runner.os == 'Linux'
-    - run: cargo test -p sqll -p sqll-core -p sqll-macros --all-targets --features bundled
-    - run: cargo test -p sqll -p sqll-core -p sqll-macros --doc --features bundled
+    - run: cargo test -p sqll -p sqll-core -p sqll-core-macros -p sqll-macros --all-targets --features bundled
+    - run: cargo test -p sqll -p sqll-core -p sqll-core-macros -p sqll-macros --doc --features bundled
     - run: cargo test -p sqll-sys --features bundled,strict
       if: runner.os == 'Linux'
     - run: cargo test -p tools
@@ -121,4 +121,4 @@ jobs:
     steps:
     - uses: actions/checkout@v7
     - uses: dtolnay/rust-toolchain@stable
-    - run: cargo doc -p sqll -p sqll-core -p sqll-macros --document-private-items --no-deps --features bundled
+    - run: cargo doc -p sqll -p sqll-core -p sqll-core-macros -p sqll-macros --document-private-items --no-deps --features bundled

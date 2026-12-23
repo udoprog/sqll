@@ -672,7 +672,7 @@ pub use self::version::{lib_version, lib_version_number};
 /// ```
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_macros::Bind;
+pub use sqll_core_macros::Bind;
 
 /// Derive macro for [`Row`].
 ///
@@ -843,7 +843,7 @@ pub use sqll_macros::Bind;
 /// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_macros::Row;
+pub use sqll_core_macros::Row;
 
 /// Derive macro for [`FromColumn`].
 ///
@@ -1140,7 +1140,7 @@ pub use sqll_macros::Row;
 /// ```
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_macros::FromColumn;
+pub use sqll_core_macros::FromColumn;
 
 /// Derive macro for [`BindValue`] and [`Bind`].
 ///
@@ -1191,7 +1191,7 @@ pub use sqll_macros::FromColumn;
 /// [`COUNT`]: Bind::COUNT
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_macros::BindValue;
+pub use sqll_core_macros::BindValue;
 
 /// Derive macro for the [`Statements`] trait.
 ///

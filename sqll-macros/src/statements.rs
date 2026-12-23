@@ -7,7 +7,7 @@ use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
 use syn::{Error, Expr, ExprLit, Ident, ItemStruct, Lit, LitStr, Member};
 
-use crate::krate::{self, Krate};
+use crate::krate;
 
 pub(super) struct Ctxt {
     errors: RefCell<Vec<Error>>,
@@ -67,7 +67,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
 
     let mut read_only = false;
     let mut lazy = false;
-    let mut crate_path = Krate::Sqll.default_path();
+    let mut crate_path = krate::default_path();
 
     for a in &st.attrs {
         if !a.path().is_ident("sql") {

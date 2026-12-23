@@ -2,3 +2,6 @@ kick = "1.0"
 
 [[version_group]]
 crates = ["sqll", "sqll-sys", "sqll-macros"]
+
+[[version_group]]
+crates = ["sqll-core", "sqll-core-macros"]

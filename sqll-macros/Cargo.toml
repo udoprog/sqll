@@ -3,7 +3,7 @@ name = "sqll-macros"
 version = "0.16.2+sqlite3.55.0"
 authors = ["John-John Tedro <udoprog@tedro.se>"]
 edition = "2024"
-description = "Efficient interface to SQLite that doesn't get in your way"
+description = "The Statements derive of sqll"
 documentation = "https://docs.rs/sqll"
 readme = "README.md"
 repository = "https://github.com/udoprog/sqll"
@@ -11,16 +11,13 @@ license = "MIT OR Apache-2.0"
 keywords = ["api-bindings", "database", "ffi", "sqlite"]
 categories = ["api-bindings", "database"]
 
-[features]
-statements = ["syn/full"]
-
 [lib]
 proc-macro = true
 
 [dependencies]
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
-syn = "3.0.10"
+syn = { version = "3.0.10", features = ["full"] }
 
 [dev-dependencies]
 sqll = { path = ".." }

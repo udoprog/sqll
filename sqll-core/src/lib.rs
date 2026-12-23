@@ -171,7 +171,7 @@ pub use self::value_type::ValueType;
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 #[doc(inline)]
-pub use sqll_macros::BindCore as Bind;
+pub use sqll_core_macros::BindCore as Bind;
 
 /// Derive macro for [`Row`](trait@Row).
 ///
@@ -199,7 +199,7 @@ pub use sqll_macros::BindCore as Bind;
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 #[doc(inline)]
-pub use sqll_macros::RowCore as Row;
+pub use sqll_core_macros::RowCore as Row;
 
 /// Derive macro for [`FromColumn`](trait@FromColumn).
 ///
@@ -224,7 +224,7 @@ pub use sqll_macros::RowCore as Row;
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 #[doc(inline)]
-pub use sqll_macros::FromColumnCore as FromColumn;
+pub use sqll_core_macros::FromColumnCore as FromColumn;
 
 /// Derive macro for [`BindValue`](trait@BindValue).
 ///
@@ -249,4 +249,4 @@ pub use sqll_macros::FromColumnCore as FromColumn;
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 #[doc(inline)]
-pub use sqll_macros::BindValueCore as BindValue;
+pub use sqll_core_macros::BindValueCore as BindValue;

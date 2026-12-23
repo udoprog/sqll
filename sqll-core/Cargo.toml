@@ -16,10 +16,10 @@ categories = ["database", "no-std"]
 default = ["std", "derive"]
 std = ["alloc"]
 alloc = []
-derive = ["dep:sqll-macros"]
+derive = ["dep:sqll-core-macros"]
 
 [dependencies]
-sqll-macros = { version = "0.16.2", path = "../sqll-macros", optional = true }
+sqll-core-macros = { version = "0.1.0", path = "../sqll-core-macros", optional = true }
 
 [dev-dependencies]
 sqll = { path = ".." }
