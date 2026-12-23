@@ -268,13 +268,34 @@
 //! ## Integrating with `sqll`
 //!
 //! A library which wants its types to work with this crate should depend on
-//! [`sqll-core`] instead. It has the [`Bind`], [`BindValue`], [`FromColumn`]
-//! and [`Row`] traits and their derives, and does not depend on SQLite. Its types
-//! keep working when an application updates `sqll`, which gets a new version
-//! when SQLite does. Only one version of `sqll` can be part of a program, since
-//! it links to the SQLite library.
+//! [`sqll-core`] instead, which is a stable interface that does not depend on
+//! SQLite:
 //!
-//! Everything in it is also exported here.
+//! ```toml
+//! [dependencies]
+//! sqll-core = "1.0"
+//! ```
+//!
+//! It has the [`Bind`], [`BindValue`], [`FromColumn`] and [`Row`] traits and their
+//! derives:
+//!
+//! ```rust
+//! use sqll_core::{BindValue, FromColumn};
+//!
+//! #[derive(BindValue, FromColumn)]
+//! pub struct UserId {
+//!     value: i64,
+//! }
+//! ```
+//!
+//! These are the same traits as the ones exported here, so an application only
+//! needs `sqll` to use such types, and can update it without waiting for the
+//! library.
+//!
+//! Implementing the traits through `sqll` works too, but ties the library to that
+//! version of it. Only one version of `sqll` can be part of a program since it
+//! links to SQLite, so an application could then not update until the library
+//! does.
 //!
 //! <br>
 //!
