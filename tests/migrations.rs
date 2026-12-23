@@ -263,3 +263,89 @@ fn foreign_keys_off_checks_fresh_schema() -> Result<()> {
     assert_eq!(foreign_keys(&c)?, 1);
     Ok(())
 }
+
+#[test]
+fn duplicate_ids_are_rejected() -> Result<()> {
+    let migrations = [
+        ("0001_users", "CREATE TABLE users (name TEXT)"),
+        ("0001_users", "CREATE TABLE posts (body TEXT)"),
+    ];
+
+    for m in [
+        Migrations::new(),
+        Migrations::new().fresh_schema("CREATE TABLE users (name TEXT)"),
+    ] {
+        let c = Connection::open_in_memory()?;
+        let e = m.run(&c, migrations).unwrap_err();
+        assert_eq!(e.code(), Code::MISUSE);
+        assert!(e.to_string().starts_with("migration 0001_users: "), "{e}");
+        assert_eq!(count(&c, "sqlite_schema")?, 0);
+    }
+
+    Ok(())
+}
+
+#[test]
+fn migration_cannot_end_its_transaction() -> Result<()> {
+    for end in [
+        "COMMIT",
+        "end",
+        "/* now */ COMMIT; BEGIN",
+        "ROLLBACK",
+        "BEGIN",
+    ] {
+        let c = Connection::open_in_memory()?;
+        let sql = format!("CREATE TABLE a (n); {end}; CREATE TABLE b (n)");
+
+        let e = Migrations::new().run(&c, [("0001", &sql)]).unwrap_err();
+        assert_eq!(e.code(), Code::MISUSE, "{end}");
+        assert_eq!(applied(&c, "migrations")?, [""; 0]);
+        assert!(c.prepare("SELECT * FROM a").is_err(), "{end}");
+
+        let e = Migrations::new()
+            .fresh_schema(&sql)
+            .run(&c, [("0001", "")])
+            .unwrap_err();
+        assert_eq!(e.code(), Code::MISUSE, "{end}");
+        assert!(c.prepare("SELECT * FROM a").is_err(), "{end}");
+    }
+
+    // Savepoints and the END of a trigger are fine.
+    let c = Connection::open_in_memory()?;
+    let sql = "CREATE TABLE a (n); SAVEPOINT s; INSERT INTO a VALUES (1); ROLLBACK TO s; RELEASE s;
+        CREATE TRIGGER t AFTER INSERT ON a BEGIN DELETE FROM a; END;";
+    assert_eq!(Migrations::new().run(&c, [("0001", sql)])?, 1);
+    assert_eq!(count(&c, "a")?, 0);
+    Ok(())
+}
+
+#[test]
+fn earlier_foreign_key_violations_are_told_apart() -> Result<()> {
+    let m = Migrations::new().foreign_keys_off(true);
+    let c = Connection::open_in_memory()?;
+    m.run(&c, MIGRATIONS.iter().copied())?;
+
+    let e = m.run(&c, [("0004", "DELETE FROM users")]).unwrap_err();
+    assert!(e.to_string().starts_with("migration 0004: "), "{e}");
+
+    c.execute("INSERT INTO posts VALUES (99, 'Orphan')")?;
+    let e = m.run(&c, [("0004", "CREATE TABLE t (n)")]).unwrap_err();
+    assert_eq!(e.code(), Code::CONSTRAINT_FOREIGNKEY);
+    assert!(e.to_string().contains("violations before it"), "{e}");
+
+    // It can be fixed by a migration.
+    let fix = "DELETE FROM posts WHERE user_id = 99";
+    assert_eq!(m.run(&c, [("0004", fix)])?, 1);
+    Ok(())
+}
+
+#[test]
+fn fresh_with_a_table_name_in_another_case() -> Result<()> {
+    let c = Connection::open_in_memory()?;
+    c.execute("CREATE TABLE Migrations (id TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)")?;
+
+    let m = Migrations::new().fresh_schema("CREATE TABLE fresh (n)");
+    assert_eq!(m.run(&c, [("0001", "CREATE TABLE migrated (n)")])?, 1);
+    assert_eq!(count(&c, "fresh")?, 0);
+    Ok(())
+}

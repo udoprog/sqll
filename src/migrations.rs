@@ -1,7 +1,9 @@
 use core::fmt;
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use crate::{Code, Connection, Error, Result, TransactionBehavior};
 
@@ -186,7 +188,8 @@ impl<'a> Migrations<'a> {
     /// with.
     ///
     /// A migration that leaves a foreign key violated fails with
-    /// [`Code::CONSTRAINT_FOREIGNKEY`] and is rolled back.
+    /// [`Code::CONSTRAINT_FOREIGNKEY`] and is rolled back. This includes keys
+    /// which were violated before it, which the error then says.
     ///
     /// # Examples
     ///
@@ -293,6 +296,10 @@ impl<'a> Migrations<'a> {
     /// the same [`Code`] and the migration's id added to the message.
     /// Migrations applied before it stay applied.
     ///
+    /// Nothing is applied if two migrations have the same id. A migration can't
+    /// use `BEGIN`, `COMMIT`, `END` or `ROLLBACK`, since that would end its
+    /// transaction halfway. Savepoints can be used.
+    ///
     /// This takes a shared [`Connection`], so it can be used from a
     /// [`PoolBuilder::with_write_setup`] hook. It must not be called inside of
     /// a transaction.
@@ -333,7 +340,19 @@ impl<'a> Migrations<'a> {
             None
         };
 
-        let mut migrations = migrations.into_iter();
+        let migrations = migrations.into_iter().collect::<Vec<_>>();
+        let mut ids = BTreeSet::new();
+
+        for (id, _) in &migrations {
+            let id = id.as_ref();
+
+            if !ids.insert(id) {
+                return Err(Error::new(
+                    Code::MISUSE,
+                    format_args!("migration {id}: there is another migration with this id"),
+                ));
+            }
+        }
 
         let fresh = c.transaction_with(self.behavior, |c| {
             c.execute(format!(
@@ -348,13 +367,13 @@ impl<'a> Migrations<'a> {
                 return Ok(None);
             }
 
-            c.execute(schema)
+            c.execute_in_transaction(schema)
                 .map_err(|e| context(e, format_args!("fresh schema")))?;
 
             let mut insert = record_statement(c, &table)?;
             let mut count = 0;
 
-            for (id, _) in migrations.by_ref() {
+            for (id, _) in &migrations {
                 let id = id.as_ref();
 
                 insert
@@ -379,7 +398,7 @@ impl<'a> Migrations<'a> {
         let mut insert = record_statement(c, &table)?;
         let mut count = 0;
 
-        for (id, sql) in migrations {
+        for (id, sql) in &migrations {
             let id = id.as_ref();
 
             if select.first::<i64>(id)?.is_some() {
@@ -394,7 +413,7 @@ impl<'a> Migrations<'a> {
                         return Ok(false);
                     }
 
-                    c.execute(sql.as_ref())?;
+                    c.execute_in_transaction(sql.as_ref())?;
 
                     if self.foreign_keys_off {
                         foreign_key_check(c)?;
@@ -403,7 +422,21 @@ impl<'a> Migrations<'a> {
                     insert.execute(id)?;
                     Ok(true)
                 })
-                .map_err(|e| context(e, format_args!("migration {id}")))?;
+                .map_err(|e: Error| {
+                    // The migration has been rolled back, so whatever is still
+                    // violated was so before it.
+                    if self.foreign_keys_off
+                        && e.code() == Code::CONSTRAINT_FOREIGNKEY
+                        && foreign_key_check(c).is_err()
+                    {
+                        return context(
+                            e,
+                            format_args!("migration {id}, on a database with violations before it"),
+                        );
+                    }
+
+                    context(e, format_args!("migration {id}"))
+                })?;
 
             count += usize::from(applied);
         }
@@ -428,7 +461,7 @@ fn record_statement(c: &Connection, table: &str) -> Result<crate::Statement> {
 /// Test if the database holds nothing but an empty migrations table.
 fn is_fresh(c: &Connection, name: &str, table: &str) -> Result<bool> {
     let mut stmt = c.prepare(
-        "SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND tbl_name != ?",
+        "SELECT COUNT(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND tbl_name != ? COLLATE NOCASE",
     )?;
 
     if stmt.first::<i64>(name)?.unwrap_or_default() != 0 {

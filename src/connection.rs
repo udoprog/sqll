@@ -247,6 +247,54 @@ pub(crate) unsafe fn prepare_persistent(
     }
 }
 
+/// Test if a single statement begins or ends a transaction.
+///
+/// `ROLLBACK TO` a savepoint does not.
+#[cfg(feature = "alloc")]
+fn controls_transaction(sql: &[u8]) -> bool {
+    let (first, rest) = next_word(sql);
+
+    if first.eq_ignore_ascii_case(b"ROLLBACK") {
+        let (mut word, rest) = next_word(rest);
+
+        if word.eq_ignore_ascii_case(b"TRANSACTION") {
+            (word, _) = next_word(rest);
+        }
+
+        return !word.eq_ignore_ascii_case(b"TO");
+    }
+
+    [&b"BEGIN"[..], b"COMMIT", b"END"]
+        .iter()
+        .any(|word| first.eq_ignore_ascii_case(word))
+}
+
+/// Split off the first word of a statement, which is empty if it starts with
+/// something else. Whitespace, comments and semicolons before it are skipped.
+#[cfg(feature = "alloc")]
+fn next_word(mut sql: &[u8]) -> (&[u8], &[u8]) {
+    loop {
+        sql = match sql {
+            [b' ' | b'\t' | b'\n' | b'\r' | b'\x0c' | b';', rest @ ..] => rest,
+            // The byte order mark, which SQLite skips.
+            [0xef, 0xbb, 0xbf, rest @ ..] => rest,
+            [b'-', b'-', rest @ ..] => {
+                let end = rest.iter().position(|&b| b == b'\n');
+                end.and_then(|n| rest.get(n..)).unwrap_or_default()
+            }
+            [b'/', b'*', rest @ ..] => {
+                let end = rest.windows(2).position(|w| w == b"*/");
+                end.and_then(|n| rest.get(n + 2..)).unwrap_or_default()
+            }
+            _ => break,
+        };
+    }
+
+    let end = sql.iter().position(|b| !b.is_ascii_alphabetic());
+    sql.split_at_checked(end.unwrap_or(sql.len()))
+        .unwrap_or_default()
+}
+
 /// Remove trailing NUL bytes from SQL.
 ///
 /// SQLite stops at the first NUL, so anything else after it is an error instead
@@ -775,10 +823,30 @@ impl Connection {
     /// ```
     #[inline]
     pub fn execute(&self, stmt: impl AsRef<[u8]>) -> Result<()> {
-        self.execute_raw(stmt.as_ref())
+        self.execute_raw(stmt.as_ref(), |_| Ok(()))
     }
 
-    fn execute_raw(&self, stmt: &[u8]) -> Result<()> {
+    /// Execute statements inside of a transaction, none of which may end it or
+    /// begin another.
+    ///
+    /// The ones before it have been executed when this fails.
+    #[cfg(feature = "alloc")]
+    pub(crate) fn execute_in_transaction(&self, stmt: &str) -> Result<()> {
+        self.execute_raw(stmt.as_bytes(), |sql| {
+            if controls_transaction(sql) {
+                return Err(Error::new(
+                    Code::MISUSE,
+                    "statements which begin or end a transaction are not allowed",
+                ));
+            }
+
+            Ok(())
+        })
+    }
+
+    /// Execute every statement, calling `check` with the SQL of each one before
+    /// it is executed.
+    fn execute_raw(&self, stmt: &[u8], check: impl Fn(&[u8]) -> Result<()>) -> Result<()> {
         let sql = trim_nul(stmt)?;
 
         // SQLite copies everything it is given unless it ends with a NUL, which
@@ -820,17 +888,16 @@ impl Connection {
                 );
 
                 let rest = rest.assume_init();
+                let o = rest.offset_from_unsigned(ptr);
 
                 // If statement is null then it's simply empty, so we can safely
                 // skip it, otherwise iterate over all rows.
                 if let Some(raw) = NonNull::new(raw.assume_init()) {
                     let mut statement = Statement::from_raw(raw, self);
+                    check(slice::from_raw_parts(ptr.cast(), o.min(len)))?;
                     while statement.step()?.is_row() {}
                     statement.reset()?;
                 }
-
-                // Skip over empty statements.
-                let o = rest.offset_from_unsigned(ptr);
 
                 // Guard against making no progress.
                 if o == 0 {
@@ -1880,5 +1947,43 @@ where
     #[inline]
     pub fn build(self) -> Result<Statement> {
         self.conn.prepare_raw(self.stmt.as_ref(), self.flags)
+    }
+}
+
+#[cfg(all(test, feature = "alloc"))]
+mod tests {
+    use super::controls_transaction;
+
+    #[test]
+    fn transaction_control() {
+        for sql in [
+            "BEGIN",
+            "begin immediate",
+            "COMMIT;",
+            "End Transaction",
+            "ROLLBACK",
+            "ROLLBACK TRANSACTION",
+            " ;\n-- comment\n/* another * / */COMMIT",
+            "/**/ROLLBACK/**/;",
+            "\u{feff}COMMIT",
+        ] {
+            assert!(controls_transaction(sql.as_bytes()), "{sql:?}");
+        }
+
+        for sql in [
+            "",
+            "--",
+            "/*",
+            "-- COMMIT",
+            "/* COMMIT */ SELECT 1",
+            "SELECT 'COMMIT'",
+            "SAVEPOINT a",
+            "RELEASE a",
+            "ROLLBACK TO a",
+            "ROLLBACK /* x */ TRANSACTION TO SAVEPOINT a",
+            "ENDING",
+        ] {
+            assert!(!controls_transaction(sql.as_bytes()), "{sql:?}");
+        }
     }
 }
