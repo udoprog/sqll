@@ -879,6 +879,14 @@ impl Connection {
         Ok(())
     }
 
+    /// Test if a transaction is open.
+    #[cfg(feature = "pool")]
+    #[inline]
+    pub(crate) fn in_transaction(&self) -> bool {
+        // SAFETY: The connection is open for as long as `self` is.
+        unsafe { ffi::sqlite3_get_autocommit(self.raw.as_ptr()) == 0 }
+    }
+
     /// Get the last error message for this connection.
     ///
     /// If statements of this connection are used by other threads, this might be

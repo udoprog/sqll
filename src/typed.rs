@@ -107,6 +107,15 @@ pub struct TypedStatement<I, O> {
 }
 
 impl<I, O> TypedStatement<I, O> {
+    #[cfg(feature = "pool")]
+    #[inline]
+    pub(crate) fn reset_now(&mut self) {
+        if let Some(stmt) = &mut self.inner {
+            // NB: This never fails.
+            _ = stmt.reset();
+        }
+    }
+
     #[inline]
     fn statement(&mut self) -> Result<&mut SendStatement, Error> {
         match self.inner {

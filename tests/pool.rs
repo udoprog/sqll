@@ -735,3 +735,90 @@ async fn in_memory_reads_wait_for_writes_with_busy_timeout() -> Result<()> {
     assert_eq!(within(reader).await????, 1);
     Ok(())
 }
+
+#[derive(Statements)]
+#[sql(read_only)]
+struct RawRead {
+    #[sql = "SELECT n FROM counter UNION ALL SELECT n FROM counter"]
+    all: SendStatement,
+    #[sql(statements)]
+    nested: Read,
+}
+
+/// A statement which a guard did not finish does not hold on to an old snapshot
+/// for the next guard.
+#[tokio::test(flavor = "multi_thread")]
+async fn shared_guard_resets_statements() -> Result<()> {
+    // Creates the database, which only the write connection could do.
+    let (dir, _pool) = setup_wal(1)?;
+    let mut options = OpenOptions::new();
+    options.journal_mode(JournalMode::Wal);
+
+    let pool = PoolBuilder::new(options, 1).open::<RawRead, Write>(dir.path().join("pool.db"))?;
+    let pool = Arc::new(pool);
+
+    let mut read = pool.shared().await?;
+    assert_eq!(read.all.next::<i64>()?, Some(0));
+    // A leaked query does not reset its statement when it goes out of scope.
+    let mut query = read.nested.get.query()?;
+    assert_eq!(query.next_row()?, Some(0));
+    std::mem::forget(query);
+    drop(read);
+
+    pool.exclusive().await?.increment.execute(())?;
+
+    let mut read = pool.shared().await?;
+    assert_eq!(read.nested.get.query()?.first()?, Some(1));
+    assert_eq!(read.all.next::<i64>()?, Some(1));
+    Ok(())
+}
+
+/// A transaction which was left open is rolled back, also by a panic.
+#[tokio::test(flavor = "multi_thread")]
+async fn guards_roll_back() -> Result<()> {
+    let (_dir, pool) = setup_wal(1)?;
+
+    let mut write = pool.exclusive().await?;
+    write.connection().execute("BEGIN IMMEDIATE")?;
+    write.increment.execute(())?;
+    drop(write);
+
+    let result = pool
+        .write(|w| {
+            w.connection().execute("BEGIN IMMEDIATE").unwrap();
+            w.increment.execute(()).unwrap();
+            panic!("interrupted");
+        })
+        .await;
+    assert!(result.is_err());
+
+    pool.write(|w| w.transaction(|w, _| w.increment.execute(())))
+        .await??;
+    assert_eq!(pool.read(|r| r.get.query()?.first()).await??, Some(1));
+
+    let read = pool.shared().await?;
+    read.connection().execute("BEGIN; SELECT * FROM counter")?;
+    drop(read);
+
+    pool.write(|w| w.increment.execute(())).await??;
+    assert_eq!(pool.read(|r| r.get.query()?.first()).await??, Some(2));
+    Ok(())
+}
+
+/// A statement which outlives its guard is left alone, since values can still
+/// be borrowed from it.
+#[tokio::test]
+async fn guard_leaves_other_statements() -> Result<()> {
+    let pool = setup_in_memory(1)?;
+
+    let write = pool.exclusive().await?;
+    let mut stmt = write
+        .connection()
+        .prepare("SELECT 'text' || n FROM counter")?;
+    let text = stmt.next::<&str>()?;
+    write.connection().execute("BEGIN IMMEDIATE")?;
+    drop(write);
+
+    assert_eq!(text, Some("text0"));
+    Ok(())
+}

@@ -4,10 +4,10 @@ use core::marker::PhantomData;
 
 #[cfg(all(feature = "typed", feature = "pool"))]
 use crate::Connection;
-#[cfg(feature = "pool")]
-use crate::PoolError;
 #[cfg(feature = "typed")]
 use crate::{Bind, TypedRow, TypedStatement};
+#[cfg(feature = "pool")]
+use crate::{PoolError, SendStatement};
 
 /// Checks the type of a field in the `Statements` derive.
 ///
@@ -39,6 +39,22 @@ impl<I, O> Field<TypedStatement<I, O>> {
     {
         field.prepare_now()
     }
+
+    /// Reset the statement if it has been prepared.
+    #[cfg(feature = "pool")]
+    #[inline]
+    pub fn reset(field: &mut TypedStatement<I, O>) {
+        field.reset_now();
+    }
+}
+
+#[cfg(feature = "pool")]
+impl Field<SendStatement> {
+    #[inline]
+    pub fn reset(field: &mut SendStatement) {
+        // NB: This never fails.
+        _ = field.reset();
+    }
 }
 
 pub trait AnyField {
@@ -52,6 +68,11 @@ pub trait AnyField {
     fn prepare<T>(_: &mut T) -> Result<(), PoolError> {
         Ok(())
     }
+
+    /// Other types do not give access to their statement.
+    #[cfg(feature = "pool")]
+    #[inline]
+    fn reset<T>(_: &mut T) {}
 }
 
 impl<T> AnyField for Field<T> {}

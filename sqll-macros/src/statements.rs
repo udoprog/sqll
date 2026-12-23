@@ -114,6 +114,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
     let mut variables = Vec::new();
     let mut builders = Vec::new();
     let mut prepares = Vec::new();
+    let mut resets = Vec::new();
 
     for (index, f) in st.fields.iter().enumerate() {
         let span = match f.ident {
@@ -263,7 +264,23 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
             prepares.push(quote! {
                 <#ty as #statements_t>::prepare_all(&mut self.#member)?;
             });
-        } else if lazy {
+
+            resets.push(quote! {
+                <#ty as #statements_t>::reset_all(&mut self.#member);
+            });
+        } else {
+            resets.push(quote! {{
+                #[allow(unused_imports)]
+                use #private::{AnyField as _, Field as __SqllField};
+                __SqllField::<#ty>::reset(&mut self.#member);
+            }});
+        }
+
+        if skip.is_some() || statements {
+            continue;
+        }
+
+        if lazy {
             let query = query.output();
 
             let check = quote_spanned! { ty.span() =>
@@ -352,6 +369,10 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
             fn prepare_all(&mut self) -> ::core::result::Result<(), #pool_error> {
                 #(#prepares)*
                 ::core::result::Result::Ok(())
+            }
+
+            fn reset_all(&mut self) {
+                #(#resets)*
             }
         }
 

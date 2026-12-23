@@ -452,6 +452,25 @@ where
     fn prepare_all(&mut self) -> Result<(), PoolError> {
         Ok(())
     }
+
+    #[doc(hidden)]
+    #[inline]
+    fn reset_all(&mut self) {}
+}
+
+/// Clean up after a guard, so that the next one does not end up in the middle
+/// of what the previous one was doing.
+///
+/// Only the statements which are part of the collection are reset. Nothing can
+/// be borrowed from them once the guard is dropped, unlike from a statement
+/// which was prepared on the connection by the user.
+fn clean_up<T>(prepared: &mut Prepared<T>, reset: fn(&mut T)) {
+    reset(&mut prepared.statements);
+
+    if prepared.connection.in_transaction() {
+        // NB: There is nowhere to report an error.
+        _ = prepared.connection.execute("ROLLBACK");
+    }
 }
 
 /// A marker trait for [`Statements`] that only ever read from the database.
@@ -916,6 +935,10 @@ pub struct Pool<R, W> {
     /// [`ExclusiveGuard`]. Independent of `read_semaphore`, so that a writer
     /// does not exclude readers.
     write_semaphore: Arc<Semaphore>,
+    /// [`Statements::reset_all`], which guards need when they are dropped, where
+    /// the bound is not available.
+    reset_read: fn(&mut R),
+    reset_write: fn(&mut W),
 }
 
 unsafe impl<R, W> Send for Pool<R, W>
@@ -1092,6 +1115,8 @@ where
             concurrency,
             read_semaphore: Arc::new(Semaphore::new(concurrency)),
             write_semaphore: Arc::new(Semaphore::new(1)),
+            reset_read: R::reset_all,
+            reset_write: W::reset_all,
         })
     }
 
@@ -1304,7 +1329,7 @@ where
 
         Ok(ExclusiveGuard {
             write,
-            _pool: self.clone(),
+            pool: self.clone(),
             _read_permits: None,
             _write_permit: write_permit,
         })
@@ -1415,7 +1440,7 @@ where
 
         Ok(ExclusiveGuard {
             write,
-            _pool: self.clone(),
+            pool: self.clone(),
             _read_permits: Some(read_permits),
             _write_permit: write_permit,
         })
@@ -1646,6 +1671,9 @@ where
 }
 
 /// A shared guard to the pool.
+///
+/// Dropping the guard resets its statements, and rolls back a transaction which
+/// is still open.
 ///
 /// See [`Pool::shared`] for more details.
 pub struct SharedGuard<R, W> {
@@ -1916,6 +1944,10 @@ where
 
 impl<R, W> Drop for SharedGuard<R, W> {
     fn drop(&mut self) {
+        // SAFETY: We have exclusive access to the connection until its bit is
+        // cleared below.
+        clean_up(unsafe { self.read.as_mut() }, self.pool.reset_read);
+
         // Mark the connection as unused again. We can do this without locking
         // because each permit corresponds to one bit in the used set.
         self.pool
@@ -1931,10 +1963,13 @@ impl<R, W> Drop for SharedGuard<R, W> {
 /// data_version` can therefore always be compared between exclusive guards.
 /// See [`SharedGuard::index`] for the read connections.
 ///
+/// Dropping the guard resets its statements, and rolls back a transaction which
+/// is still open. This also happens if it is dropped by a panic.
+///
 /// See [`Pool::exclusive`] and [`Pool::exclusive_all`] for more details.
 pub struct ExclusiveGuard<R, W> {
     write: NonNull<Prepared<W>>,
-    _pool: Arc<Pool<R, W>>,
+    pool: Arc<Pool<R, W>>,
     /// Every read permit, when taken with [`Pool::exclusive_all`].
     _read_permits: Option<OwnedSemaphorePermit>,
     /// The single write permit, which is what makes access to `write` sound.
@@ -2262,6 +2297,14 @@ impl<R, W> DerefMut for ExclusiveGuard<R, W> {
     #[inline]
     fn deref_mut(&mut self) -> &mut Self::Target {
         unsafe { &mut self.write.as_mut().statements }
+    }
+}
+
+impl<R, W> Drop for ExclusiveGuard<R, W> {
+    fn drop(&mut self) {
+        // SAFETY: We have exclusive access to the connection until the permit
+        // is dropped, which is after this.
+        clean_up(unsafe { self.write.as_mut() }, self.pool.reset_write);
     }
 }
 
