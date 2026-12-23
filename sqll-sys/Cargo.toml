@@ -20,6 +20,8 @@ include = [
     "source/sqlite3.c",
     "src/**",
     "README.md",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
 ]
 
 links = "sqlite3"
