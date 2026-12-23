@@ -43,6 +43,11 @@ pub type sqlite3_int64 = sqlite_int64;
 unsafe extern "C" {
     pub fn sqlite3_close_v2(arg1: *mut sqlite3) -> ::core::ffi::c_int;
 }
+#[repr(C)]
+#[derive(Debug)]
+pub struct sqlite3_mutex {
+    _unused: [u8; 0],
+}
 unsafe extern "C" {
     pub fn sqlite3_extended_result_codes(
         arg1: *mut sqlite3,
@@ -101,19 +106,6 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn sqlite3_errmsg(arg1: *mut sqlite3) -> *const ::core::ffi::c_char;
-}
-unsafe extern "C" {
-    pub fn sqlite3_table_column_metadata(
-        db: *mut sqlite3,
-        zDbName: *const ::core::ffi::c_char,
-        zTableName: *const ::core::ffi::c_char,
-        zColumnName: *const ::core::ffi::c_char,
-        pzDataType: *mut *const ::core::ffi::c_char,
-        pzCollSeq: *mut *const ::core::ffi::c_char,
-        pNotNull: *mut ::core::ffi::c_int,
-        pPrimaryKey: *mut ::core::ffi::c_int,
-        pAutoinc: *mut ::core::ffi::c_int,
-    ) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn sqlite3_errstr(arg1: ::core::ffi::c_int) -> *const ::core::ffi::c_char;
@@ -247,10 +239,24 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn sqlite3_db_handle(arg1: *mut sqlite3_stmt) -> *mut sqlite3;
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct sqlite3_mutex {
-    _unused: [u8; 0],
+unsafe extern "C" {
+    pub fn sqlite3_db_readonly(
+        db: *mut sqlite3,
+        zDbName: *const ::core::ffi::c_char,
+    ) -> ::core::ffi::c_int;
+}
+unsafe extern "C" {
+    pub fn sqlite3_table_column_metadata(
+        db: *mut sqlite3,
+        zDbName: *const ::core::ffi::c_char,
+        zTableName: *const ::core::ffi::c_char,
+        zColumnName: *const ::core::ffi::c_char,
+        pzDataType: *mut *const ::core::ffi::c_char,
+        pzCollSeq: *mut *const ::core::ffi::c_char,
+        pNotNull: *mut ::core::ffi::c_int,
+        pPrimaryKey: *mut ::core::ffi::c_int,
+        pAutoinc: *mut ::core::ffi::c_int,
+    ) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn sqlite3_mutex_enter(arg1: *mut sqlite3_mutex);
@@ -260,12 +266,6 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub fn sqlite3_db_mutex(arg1: *mut sqlite3) -> *mut sqlite3_mutex;
-}
-unsafe extern "C" {
-    pub fn sqlite3_db_readonly(
-        db: *mut sqlite3,
-        zDbName: *const ::core::ffi::c_char,
-    ) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
     pub fn sqlite3_serialize(

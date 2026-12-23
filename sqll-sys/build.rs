@@ -1,7 +1,9 @@
 use core::error::Error;
 
+use std::collections::BTreeSet;
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::path::PathBuf;
 
 use cc::Build;
@@ -9,6 +11,7 @@ use semver::{Version, VersionReq};
 
 /// Updated automatically. DO NOT TOUCH.
 const SQLITE_VERSION: &str = "3.37.0";
+const SOURCE: &str = "source/sqlite3.c";
 const CLANG_ENV: &[&str] = &["SQLL_CLANG_PATH", "CLANG_PATH"];
 const TARGET_ENV: &[&str] = &["SQLL_TARGET", "TARGET"];
 
@@ -82,31 +85,78 @@ fn system() {
     panic!("No configuration method for system sqlite3 succeeded")
 }
 
+/// Find the names of the options which the bundled source can be built with.
+fn options() -> BTreeSet<String> {
+    let source = match fs::read(SOURCE) {
+        Ok(source) => source,
+        Err(error) => panic!("{SOURCE}: {error}"),
+    };
+
+    let mut names = BTreeSet::new();
+
+    for line in source.split(|&b| b == b'\n') {
+        if !line.trim_ascii_start().starts_with(b"#") {
+            continue;
+        }
+
+        let line = String::from_utf8_lossy(line);
+
+        if !line.contains("if") {
+            continue;
+        }
+
+        let words = line.split(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        names.extend(
+            words
+                .filter(|w| w.starts_with("SQLITE_"))
+                .map(str::to_owned),
+        );
+    }
+
+    names
+}
+
 fn bundled() {
     let mut build = Build::new();
 
-    build.file("source/sqlite3.c");
+    build.file(SOURCE);
 
-    for (name, value) in env::vars() {
-        if name.starts_with("SQLITE_") {
-            build.define(&name, value.as_str());
-            println!("cargo:rerun-if-env-changed={name}");
+    // Also rebuild when an option which isn't set now is set later.
+    let mut names = options();
+
+    for (name, value) in env::vars_os() {
+        if let Some(name) = name.to_str()
+            && name.starts_with("SQLITE_")
+        {
+            let Some(value) = value.to_str() else {
+                panic!("{name} is not valid UTF-8");
+            };
+
+            build.define(name, value);
+            names.insert(name.to_owned());
         }
     }
 
-    if let Some(mut sdk_path) = env(CLANG_ENV).map(PathBuf::from) {
-        sdk_path.push("bin");
-        sdk_path.push("clang");
+    for name in names {
+        println!("cargo:rerun-if-env-changed={name}");
+    }
 
-        if !sdk_path.is_file() {
-            panic!("Not a file: {}", sdk_path.display());
+    if let Some(mut clang) = env(CLANG_ENV).map(PathBuf::from) {
+        if clang.is_dir() {
+            clang.push("bin");
+            clang.push("clang");
+            clang.set_extension(env::consts::EXE_EXTENSION);
         }
 
-        build.compiler(sdk_path);
+        if !clang.is_file() {
+            panic!("Not a file: {}", clang.display());
+        }
+
+        build.compiler(clang);
     }
 
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=source/sqlite3.c");
+    println!("cargo:rerun-if-changed={SOURCE}");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_FAMILY");
     println!("cargo:rerun-if-env-changed=CARGO_CFG_TARGET_OS");
 
@@ -131,7 +181,8 @@ fn bundled() {
         build.define("SQLITE_OMIT_LOAD_EXTENSION", "1");
     }
 
-    if cfg!(feature = "strict") {
+    // These are not flags which the compiler of MSVC takes.
+    if cfg!(feature = "strict") && !build.get_compiler().is_like_msvc() {
         build.flags(["-Wall", "-Wextra", "-Werror"]);
     }
 

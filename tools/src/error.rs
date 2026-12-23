@@ -46,6 +46,10 @@ pub(crate) enum Message {
     ParsingRelease,
     #[message("downloading sqlite3 source")]
     DownloadingSource,
+    #[message("failed to download sqlite3 source: {0}")]
+    SourceStatus(StatusCode),
+    #[message("no remote version found")]
+    NoRemoteVersion,
     #[message("reading sqlite3 source")]
     ReadingSource,
     #[message("removing existing work directory")]

@@ -54,9 +54,9 @@
 //! * `SQLL_TARGET` or `TARGET` to specify the target passed to the C compiler.
 //!   Cargo sets `TARGET` to the target being built, so `SQLL_TARGET` is only
 //!   needed to override it, such as with `wasm32-wasip1`.
-//! * `SQLL_CLANG_PATH` or `CLANG_PATH` to specify the root of a custom clang
-//!   installation, such as a WASI SDK. The compiler used is `bin/clang` under
-//!   that path.
+//! * `SQLL_CLANG_PATH` or `CLANG_PATH` to specify a custom clang, either the
+//!   path of the executable or the root of an installation with a `bin/clang`,
+//!   such as a WASI SDK.
 //!
 //! [`versions`]: https://github.com/udoprog/sqll/blob/main/sqll-sys/versions
 //! [sqlite]: https://www.sqlite.org

@@ -93,6 +93,10 @@ jobs:
       if: runner.os == 'Linux'
     - run: cargo test -p sqll -p sqll-core -p sqll-macros --all-targets --features bundled
     - run: cargo test -p sqll -p sqll-core -p sqll-macros --doc --features bundled
+    - run: cargo test -p sqll-sys --features bundled,strict
+      if: runner.os == 'Linux'
+    - run: cargo test -p tools
+      if: runner.os == 'Linux'
 
   clippy:
     runs-on: ubuntu-latest
@@ -101,7 +105,7 @@ jobs:
     - uses: dtolnay/rust-toolchain@stable
       with:
         components: clippy
-    - run: cargo clippy -p sqll -p sqll-core -p sqll-macros --all-targets
+    - run: cargo clippy --workspace --all-targets
 
   rustfmt:
     runs-on: ubuntu-latest

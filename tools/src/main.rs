@@ -19,7 +19,7 @@ use std::fs;
 use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitCode};
 
 use because::Context;
 use bindgen::Builder;
@@ -117,19 +117,23 @@ macro_rules! cmd {
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> ExitCode {
     let opts = Opts::parse();
 
     if let Err(e) = entry(&opts).await {
-        println!("Error: {e}");
+        eprintln!("Error: {e}");
 
         let mut cause = e.source();
 
         while let Some(c) = cause {
-            println!("Caused by: {c}");
+            eprintln!("Caused by: {c}");
             cause = c.source();
         }
+
+        return ExitCode::FAILURE;
     }
+
+    ExitCode::SUCCESS
 }
 
 async fn entry(opts: &Opts) -> Result<()> {
@@ -166,19 +170,11 @@ async fn entry(opts: &Opts) -> Result<()> {
 
     if opts.update {
         let Some(version) = download_latest_version(3, &blocklist).await? else {
-            println!("no remote version found");
-            return Ok(());
+            return Err(Message::NoRemoteVersion.into());
         };
 
         if bundled != version {
             println!("Changing bundled version {bundled} -> {version}");
-
-            replace_in_path(
-                &versions_file,
-                r#"(?m)^bundled:.+$"#,
-                format!("bundled: {version}"),
-            )?;
-
             bundled = version;
         }
     }
@@ -195,12 +191,15 @@ async fn entry(opts: &Opts) -> Result<()> {
 
         println!("Downloading sqlite3 from {url}");
 
-        let bytes = reqwest::get(&url)
+        let resp = reqwest::get(&url)
             .await
-            .context(Message::DownloadingSource)?
-            .bytes()
-            .await
-            .context(Message::ReadingSource)?;
+            .context(Message::DownloadingSource)?;
+
+        if !resp.status().is_success() {
+            return Err(Message::SourceStatus(resp.status()).into());
+        }
+
+        let bytes = resp.bytes().await.context(Message::ReadingSource)?;
 
         if work_dir.is_dir() {
             fs::remove_dir_all(&work_dir).context(Message::RemovingWorkDirectory)?;
@@ -209,15 +208,9 @@ async fn entry(opts: &Opts) -> Result<()> {
         fs::create_dir_all(&work_dir).context(Message::CreatingWorkDirectory)?;
         extract_archive(&work_dir, &bytes, &exclude)?;
 
-        if version_dir.is_dir() {
-            fs::remove_dir_all(&version_dir).context(Message::RemovingSource)?;
-        }
-
-        fs::rename(&work_dir, &version_dir).context(Message::RenamingSource)?;
-
-        cmd!(in version_dir, Path::new("./configure"));
-        cmd!(in version_dir, "make", "clean");
-        cmd!(in version_dir, "make", "sqlite3.c");
+        cmd!(in work_dir, Path::new("./configure"));
+        cmd!(in work_dir, "make", "clean");
+        cmd!(in work_dir, "make", "sqlite3.c");
 
         let source_dir = sys_root.join("source");
 
@@ -228,15 +221,30 @@ async fn entry(opts: &Opts) -> Result<()> {
         for name in files {
             println!("Copying {name}");
 
-            fs::copy(version_dir.join(name), source_dir.join(name))
+            fs::copy(work_dir.join(name), source_dir.join(name))
                 .with_context(|| Message::Copying((*name).to_owned()))?;
         }
+
+        // The directory marks the version as done, so it comes last.
+        if version_dir.is_dir() {
+            fs::remove_dir_all(&version_dir).context(Message::RemovingSource)?;
+        }
+
+        fs::rename(&work_dir, &version_dir).context(Message::RenamingSource)?;
 
         Ok(())
     };
 
     build(&minimum, HEADERS).await?;
     build(&bundled, BUNDLED).await?;
+
+    if opts.update {
+        replace_in_path(
+            &versions_file,
+            r#"(?m)^bundled:.+$"#,
+            format!("bundled: {bundled}"),
+        )?;
+    }
 
     println!("Generating bindings");
 
