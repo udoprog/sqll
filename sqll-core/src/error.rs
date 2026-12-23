@@ -125,11 +125,16 @@ impl Error {
     /// assert_eq!(e.to_string(), "bad index 4");
     /// ```
     #[inline]
-    pub fn new(code: Code, _message: impl fmt::Display) -> Self {
+    pub fn new(code: Code, message: impl fmt::Display) -> Self {
+        #[cfg(not(feature = "alloc"))]
+        {
+            _ = message;
+        }
+
         Self {
             code,
             #[cfg(feature = "alloc")]
-            repr: Repr::Message(format!("{_message}")),
+            repr: Repr::Message(format!("{message}")),
             #[cfg(feature = "alloc")]
             context: None,
         }
