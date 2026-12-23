@@ -120,8 +120,7 @@ impl OwnedBytes {
         self.len == 0
     }
 
-    /// Creates a new `OwnedBytes` from the given slice, copying the provided
-    /// data into it.
+    /// Appends a copy of the given slice, growing the allocation if needed.
     ///
     /// # Examples
     ///

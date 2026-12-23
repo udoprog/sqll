@@ -413,12 +413,12 @@ impl Connection {
         }
     }
 
-    /// Coerce this statement into a [`SendConnection`] which can be sent across
+    /// Coerce this connection into a [`SendConnection`] which can be sent across
     /// threads.
     ///
     /// # Errors
     ///
-    /// This return an error if neither [`full_mutex`] or `no_mutex` are in
+    /// This returns an error if neither [`full_mutex`] nor `no_mutex` are in
     /// effect, or if the sqlite library is not configured to be thread safe.
     ///
     /// When the `threadsafe` feature is enabled every connection is opened with
@@ -823,8 +823,8 @@ impl Connection {
     /// external synchronization is in use which is the recommended way to use
     /// sqlite.
     ///
-    /// This is only meaningful if an error has occured. If no errors have
-    /// occured, this returns a non-erronous message like `"not an error"`
+    /// This is only meaningful if an error has occurred. If no errors have
+    /// occurred, this returns a non-erroneous message like `"not an error"`
     /// (default for sqlite3).
     ///
     /// # Examples
@@ -852,7 +852,7 @@ impl Connection {
 
     /// Build a prepared statement with default options.
     ///
-    /// This is the same as calling `prepare_with` with without setting any
+    /// This is the same as calling `prepare_with` without setting any
     /// options.
     ///
     /// The database connection will be kept open for the lifetime of this

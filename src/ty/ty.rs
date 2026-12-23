@@ -25,7 +25,7 @@ mod sealed {
 /// a value that implements [`FromColumn`] or [`FromUnsizedColumn`].
 ///
 /// The runtime value contains sufficient data which allows [`FromColumn`] and
-/// [`FromUnsizedColumn`] to safetly load values from a particular column.
+/// [`FromUnsizedColumn`] to safely load values from a particular column.
 ///
 /// This type exists in contrast to [`ValueType`], which is a runtime value
 /// defining a particular value.
@@ -41,7 +41,7 @@ mod sealed {
 ///
 /// To work around this so that we can support references, we carefully provide
 /// an API to ensure that references loaded from SQLite remain valid. This type
-/// is a key component to that contract. We break loading up into two steps on
+/// is a key component to that contract. We break loading up into two steps, one
 /// of them being checking which is done through [`check`] that warms up the
 /// statement by ensuring that any type conversion is performed ahead of time.
 ///
@@ -230,7 +230,7 @@ unsafe impl Type for Null {
 /// This must be used when implementing custom types that can be read from
 /// column and a [`i64`] value is expected.
 ///
-/// This type is [`NotNull`], use [`Nullable<Float>`] to make it nullable.
+/// This type is [`NotNull`], use [`Nullable<Integer>`] to make it nullable.
 ///
 /// [`INTEGER`]: crate::ValueType::INTEGER
 ///
@@ -653,7 +653,7 @@ unsafe impl Type for Blob {
 /// [`Type`] implementation for a nullable column.
 ///
 /// The `T` parameter must be a [`NotNull`] type marker. This constraint
-/// prevents assymetric types from being defined.
+/// prevents asymmetric types from being defined.
 ///
 /// So something like this is supported:
 ///

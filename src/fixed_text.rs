@@ -50,8 +50,9 @@ impl<const N: usize> FixedText<N> {
         }
     }
 
-    /// Converts a vector of bytes to a String without checking that the string
-    /// contains valid UTF-8.
+    /// Construct a [`FixedText`] from the bytes of a [`FixedBlob`].
+    ///
+    /// Like [`Text`], the bytes are not required to be valid UTF-8.
     ///
     /// # Examples
     ///
@@ -59,7 +60,7 @@ impl<const N: usize> FixedText<N> {
     /// use sqll::{FixedBlob, FixedText};
     ///
     /// let bytes = FixedBlob::<16>::try_from(&b"Hello World"[..])?;
-    /// let s = unsafe { FixedText::from_inner(bytes) };
+    /// let s = FixedText::from_inner(bytes);
     /// assert_eq!(s.as_text(), "Hello World");
     /// # Ok::<_, sqll::CapacityError>(())
     /// ```
@@ -372,7 +373,7 @@ impl<const N: usize> TryFrom<&[u8]> for FixedText<N> {
     }
 }
 
-/// Attempt to convert a byte array into a `FixedText<N>`.
+/// Convert a byte array into a `FixedText<N>`.
 ///
 /// # Examples
 ///
@@ -390,7 +391,7 @@ impl<const N: usize> From<&[u8; N]> for FixedText<N> {
     }
 }
 
-/// Attempt to convert a byte array into a `FixedText<N>`.
+/// Convert a byte array into a `FixedText<N>`.
 ///
 /// # Examples
 ///

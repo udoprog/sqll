@@ -179,7 +179,7 @@ codes! {
     pub const NOMEM =  7;
     /// Attempt to write a readonly database.
     pub const READONLY =  8;
-    /// Operation terminated by sqlite3_interrupt(.
+    /// Operation terminated by sqlite3_interrupt().
     pub const INTERRUPT =  9;
     /// Some kind of disk I/O error occurred.
     pub const IOERR = 10;

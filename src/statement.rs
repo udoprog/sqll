@@ -144,10 +144,9 @@ impl State {
 /// statement will remain alive for as long as the statement is alive, even if
 /// the connection is closed.
 ///
-/// Statements can be re-used, but after each use [`reset`] has to be called to
-/// ensure that the data it interacts with is persisted.
-///
-/// Binding in the middle of stepping through the results has no effect.
+/// Statements can be re-used, but once one has been stepped [`reset`] has to be
+/// called before binding to it again. Until then binding errors with
+/// [`Code::MISUSE`], even if there are no more rows.
 ///
 /// Low level APIs are the following:
 /// * [`reset`] - Resets the statement allowing any pending operations to be
@@ -302,7 +301,7 @@ impl Statement {
     ///
     /// # Errors
     ///
-    /// This return an error if neither [`full_mutex`] or `no_mutex` are in
+    /// This returns an error if neither [`full_mutex`] nor `no_mutex` are in
     /// effect, or if the sqlite library is not configured to be thread safe.
     ///
     /// When the `threadsafe` feature is enabled every connection is opened with
@@ -457,28 +456,27 @@ impl Statement {
     /// The [`Row`] trait is a convenience trait which is usually implemented
     /// using the [`Row` derive].
     ///
-    /// Returns `None` when there are no more rows, at this point [`step`] is
-    /// guaranteed to have returned [`State::Done`]. It also resets the
-    /// statement when `None` is produced.
+    /// Returns `None` when there are no more rows, which is when [`step`]
+    /// returns [`State::Done`]. Calling this again after that starts over from
+    /// the first row. Call [`reset`] before binding new values.
     ///
     /// This is a higher level API than `step` and is less prone to misuse.
-    /// Misuse never leads to corrupted data or undefined behavior, only
-    /// surprising behavior such as NULL values being auto-converted (see
-    /// [`step`]).
+    /// Misuse never leads to corrupted data or undefined behavior.
     ///
     /// Note that since this borrows from a mutable reference, it is *not*
     /// possible to decode multiple rows that borrow from the statement
     /// simultaneously. This is intentional since the state of the row is stored
     /// in the [`Statement`] from which it is returned.
     ///
+    /// [`reset`]: Self::reset
     /// [`step`]: Self::step
     ///
-    /// ```compile_fail
+    /// ```compile_fail,E0499
     /// use sqll::{Connection, Row};
     ///
     /// #[derive(Row)]
-    /// struct Person {
-    ///     name: String,
+    /// struct Person<'stmt> {
+    ///     name: &'stmt str,
     ///     age: i64,
     /// }
     ///
@@ -495,6 +493,7 @@ impl Statement {
     ///
     /// let a = stmt.next::<Person<'_>>()?;
     /// let b = stmt.next::<Person<'_>>()?;
+    /// drop((a, b));
     /// # Ok::<_, sqll::Error>(())
     /// ```
     ///
@@ -790,7 +789,7 @@ impl Statement {
     ///
     /// Unlike [`next`], this does not support borrowing from the columns of the
     /// row because in order to allow multiple items to be accessed from the
-    /// iterator each row has to be owned. Columns therefore has to used owned
+    /// iterator each row has to be owned. Columns therefore have to use owned
     /// variants such as [`String`] or [`FixedBlob`].
     ///
     /// [`next`]: Self::next
@@ -847,7 +846,7 @@ impl Statement {
     ///
     /// Unlike [`next`], this does not support borrowing from the columns of the
     /// row because in order to allow multiple items to be accessed from the
-    /// iterator each row has to be owned. Columns therefore has to used owned
+    /// iterator each row has to be owned. Columns therefore have to use owned
     /// variants such as [`String`] or [`FixedBlob`].
     ///
     /// [`next`]: Self::next
@@ -1021,11 +1020,11 @@ impl Statement {
     /// in the middle of being executed.
     ///
     /// Note that this does not clear the bindings for any previous parameters
-    /// unless they are overriden. To clear any previous bindings, use
+    /// unless they are overridden. To clear any previous bindings, use
     /// [`clear_bindings`].
     ///
     /// This always binds to the first index, to specify a custom index use
-    /// [`bind_value`] or configure the [`Bind` derive] with `#[sqll(index =
+    /// [`bind_value`] or configure the [`Bind` derive] with `#[sql(index =
     /// ..)]`.
     ///
     /// If a statement is stepped without a parameter being bound, the parameter
@@ -1598,7 +1597,7 @@ impl Statement {
 
     /// Return the name for a bind parameter if it exists.
     ///
-    /// If it does not exit, `None` is returned.
+    /// If it does not exist, `None` is returned.
     ///
     /// # Examples
     ///
@@ -1867,7 +1866,7 @@ impl ExactSizeIterator for ColumnNames<'_> {
     }
 }
 
-/// An iterator over the column names of a statement.
+/// An iterator over the column indexes of a statement.
 ///
 /// See [`Statement::columns`].
 pub struct Columns {

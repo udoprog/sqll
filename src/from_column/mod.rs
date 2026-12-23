@@ -23,7 +23,7 @@ use crate::{Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Result, Statem
 /// By separating reading a column into two stages in the underlying row API we
 /// can hopefully load references directly from the database.
 ///
-/// The [`Type`] trait is response for checking, see it for more information.
+/// The [`Type`] trait is responsible for checking, see it for more information.
 ///
 /// # Examples
 ///
