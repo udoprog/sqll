@@ -391,3 +391,42 @@ fn statement_first() -> Result<()> {
     c.execute("DROP TABLE t")?;
     Ok(())
 }
+
+/// SQLite stops at a NUL byte. It is accepted at the end, and an error if
+/// anything follows it.
+#[test]
+fn nul_bytes() -> Result<()> {
+    let c = Connection::open_in_memory()?;
+    c.execute("CREATE TABLE t (n INTEGER)")?;
+
+    for sql in [
+        "",
+        "\0",
+        "\0\0",
+        ";",
+        ";\0",
+        "-- comment\0",
+        "SELECT 1\0",
+        "SELECT 1;\0\0",
+    ] {
+        c.execute(sql)?;
+    }
+
+    c.execute("INSERT INTO t VALUES (1); INSERT INTO t VALUES (2);\0")?;
+    c.execute("INSERT INTO t VALUES (3); INSERT INTO t VALUES (4)")?;
+
+    // Nothing is executed if there is a NUL in the middle.
+    for sql in [
+        "INSERT INTO t VALUES (5);\0 INSERT INTO t VALUES (6)",
+        "INSERT INTO t VALUES ('a\0b')",
+        "INSERT INTO t VALUES (5);\0 ",
+    ] {
+        assert_eq!(c.execute(sql).unwrap_err().code(), Code::MISUSE);
+        assert_eq!(c.prepare(sql).err().unwrap().code(), Code::MISUSE);
+    }
+
+    let mut stmt = c.prepare("SELECT SUM(n) FROM t;\0")?;
+    assert_eq!(stmt.next::<i64>()?, Some(10));
+    assert_eq!(c.prepare("\0").err().unwrap().code(), Code::MISUSE);
+    Ok(())
+}

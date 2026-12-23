@@ -17,6 +17,8 @@ use std::path::Path;
 use alloc::string::String;
 #[cfg(feature = "alloc")]
 use alloc::sync::Arc;
+#[cfg(feature = "alloc")]
+use alloc::vec::Vec;
 
 #[cfg(feature = "alloc")]
 use crate::OwnedBytes;
@@ -238,6 +240,36 @@ pub(crate) unsafe fn prepare_persistent(
     }
 }
 
+/// Remove trailing NUL bytes from SQL.
+///
+/// SQLite stops at the first NUL, so anything else after it is an error instead
+/// of being ignored.
+fn trim_nul(sql: &[u8]) -> Result<&[u8]> {
+    let mut parts = sql.splitn(2, |&b| b == 0);
+    let sql = parts.next().unwrap_or_default();
+    let rest = parts.next().unwrap_or_default();
+
+    if rest.iter().any(|&b| b != 0) {
+        return Err(Error::new(Code::MISUSE, "SQL contains a NUL byte"));
+    }
+
+    Ok(sql)
+}
+
+/// Copy SQL and terminate it with a NUL.
+#[cfg(feature = "alloc")]
+fn nul_terminated(sql: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+
+    if out.try_reserve_exact(sql.len().saturating_add(1)).is_err() {
+        return Err(Error::new(Code::NOMEM, "allocation failed"));
+    }
+
+    out.extend_from_slice(sql);
+    out.push(0);
+    Ok(out)
+}
+
 /// Prepare a single statement on `db`, wrapping the raw statement with `new`.
 ///
 /// # Safety
@@ -249,6 +281,8 @@ unsafe fn prepare_on(
     flags: Prepare,
     new: impl FnOnce(NonNull<ffi::sqlite3_stmt>) -> Statement,
 ) -> Result<Statement> {
+    let stmt = trim_nul(stmt)?;
+
     unsafe {
         let mut raw = MaybeUninit::uninit();
         let mut rest = MaybeUninit::uninit();
@@ -698,7 +732,8 @@ impl Connection {
     ///
     /// # Errors
     ///
-    /// If any of the statements fail, an error is returned.
+    /// If any of the statements fail, an error is returned. Nothing is executed if
+    /// the SQL contains a NUL byte, unless it is at the end.
     ///
     /// ```
     /// use sqll::{Code, Connection};
@@ -737,15 +772,33 @@ impl Connection {
     }
 
     fn execute_raw(&self, stmt: &[u8]) -> Result<()> {
+        let sql = trim_nul(stmt)?;
+
+        // SQLite copies everything it is given unless it ends with a NUL, which
+        // would copy the rest of the script for each of its statements.
+        #[cfg(feature = "alloc")]
+        let copy;
+
+        #[cfg(feature = "alloc")]
+        let stmt = if sql.len() == stmt.len() {
+            copy = nul_terminated(sql)?;
+            copy.as_slice()
+        } else {
+            stmt
+        };
+
+        // The number of NUL bytes to include after the SQL.
+        let nul = usize::from(sql.len() < stmt.len());
+
         unsafe {
             let mut ptr = stmt.as_ptr().cast();
-            let mut len = stmt.len();
+            let mut len = sql.len();
 
             while len > 0 {
                 let mut raw = MaybeUninit::uninit();
                 let mut rest = MaybeUninit::uninit();
 
-                let l = i32::try_from(len).unwrap_or(i32::MAX);
+                let l = i32::try_from(len.saturating_add(nul)).unwrap_or(i32::MAX);
 
                 sqlite3_try!(
                     self.raw.as_ptr(),
@@ -771,7 +824,13 @@ impl Connection {
 
                 // Skip over empty statements.
                 let o = rest.offset_from_unsigned(ptr);
-                len -= o;
+
+                // Guard against making no progress.
+                if o == 0 {
+                    break;
+                }
+
+                len = len.saturating_sub(o);
                 ptr = rest;
             }
 
