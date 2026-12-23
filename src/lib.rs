@@ -428,6 +428,8 @@ mod tests;
 #[cfg(feature = "pool")]
 #[doc(hidden)]
 pub mod __private;
+#[cfg(feature = "alloc")]
+mod busy;
 mod bytes;
 mod connection;
 mod error;
@@ -435,8 +437,6 @@ mod ffi;
 #[cfg(feature = "alloc")]
 mod migrations;
 mod open_options;
-#[cfg(feature = "alloc")]
-mod owned;
 #[cfg(feature = "alloc")]
 mod owned_bytes;
 #[cfg(feature = "pool")]

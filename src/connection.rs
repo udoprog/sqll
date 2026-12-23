@@ -1,8 +1,6 @@
 #[cfg(feature = "alloc")]
 use core::cell::UnsafeCell;
 use core::ffi::CStr;
-#[cfg(feature = "alloc")]
-use core::ffi::c_void;
 use core::ffi::{c_int, c_uint};
 use core::fmt;
 #[cfg(feature = "alloc")]
@@ -20,9 +18,9 @@ use alloc::sync::Arc;
 
 #[cfg(feature = "alloc")]
 use crate::OwnedBytes;
-use crate::ffi;
 #[cfg(feature = "alloc")]
-use crate::owned::Owned;
+use crate::busy::{self, BusyHandler};
+use crate::ffi;
 use crate::utils::{c_to_error_text, sqlite3_try};
 use crate::{
     Code, DatabaseNotFound, Error, NotThreadSafe, OpenOptions, Result, Statement, Text,
@@ -187,7 +185,7 @@ pub(crate) struct Handle {
     /// [`Connection::busy_handler`]. Only accessed through `&mut Connection`
     /// and in `Drop`, see the thread safety section above.
     #[cfg(feature = "alloc")]
-    busy_callback: UnsafeCell<Option<Owned>>,
+    busy_callback: UnsafeCell<Option<BusyHandler>>,
 }
 
 // SAFETY: Dropping the handle, the only thing it does by value, may happen on
@@ -403,13 +401,16 @@ impl Connection {
     /// previous one.
     #[cfg(feature = "alloc")]
     #[inline]
-    fn set_busy_callback(&mut self, callback: Option<Owned>) {
+    fn set_busy_callback(&mut self, callback: Option<BusyHandler>) {
         // SAFETY: `busy_callback` is only accessed here and when the handle is
         // dropped. There is one `Connection` per handle and we hold `&mut` to
         // it, so this is the only access. Statements sharing the handle never
         // touch the field.
         unsafe {
-            *self.handle.busy_callback.get() = callback;
+            // NB: Dropping the old callback runs code which is not ours, so the
+            // new one has to be in place already.
+            let old = core::mem::replace(&mut *self.handle.busy_callback.get(), callback);
+            drop(old);
         }
     }
 
@@ -1311,9 +1312,16 @@ impl Connection {
     /// due to processing of some other request. If the callback returns `true`,
     /// the operation will be repeated.
     ///
-    /// The busy callback should not take any actions which modify the database
-    /// connection that invoked the busy handler. In other words, the busy
-    /// handler is not reentrant. Any such actions result in undefined behavior.
+    /// The callback should not use the connection that invoked it, nor its
+    /// statements. The callback is not reentrant, so an operation which is busy
+    /// while it runs fails with [`Code::BUSY`] instead of calling it again. If
+    /// the handler is replaced or cleared, the callback is dropped once it
+    /// returns.
+    ///
+    /// # Aborts
+    ///
+    /// A panic in the callback aborts the process, since it can't unwind through
+    /// SQLite.
     ///
     /// Since this needs to allocate space to store the closure the `alloc`
     /// feature has to be enabled.
@@ -1337,30 +1345,17 @@ impl Connection {
     where
         F: FnMut(usize) -> bool + Send + 'static,
     {
-        extern "C" fn glue<F>(callback: *mut c_void, attempts: c_int) -> c_int
-        where
-            F: FnMut(usize) -> bool,
-        {
-            unsafe {
-                if (*(callback as *mut F))(attempts as usize) {
-                    1
-                } else {
-                    0
-                }
-            }
-        }
-
         unsafe {
-            let callback = Owned::new(callback)?;
+            let callback = BusyHandler::new(callback)?;
 
             let result = ffi::sqlite3_busy_handler(
                 self.raw.as_ptr(),
-                Some(glue::<F>),
-                callback.as_ptr().cast(),
+                Some(busy::call::<F>),
+                callback.as_ptr(),
             );
 
-            // NB: Old callback will be dropped and freed when we set the new
-            // one here.
+            // NB: The old callback is dropped when we set the new one here.
+            // SQLite no longer refers to it.
             self.set_busy_callback(Some(callback));
             sqlite3_try!(self, result);
         }
