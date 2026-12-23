@@ -14,6 +14,8 @@ use core::slice;
 use std::path::Path;
 
 #[cfg(feature = "alloc")]
+use alloc::string::String;
+#[cfg(feature = "alloc")]
 use alloc::sync::Arc;
 
 #[cfg(feature = "alloc")]
@@ -21,10 +23,10 @@ use crate::OwnedBytes;
 #[cfg(feature = "alloc")]
 use crate::busy::{self, BusyHandler};
 use crate::ffi;
-use crate::utils::{c_to_error_text, sqlite3_try};
+use crate::utils::{DatabaseLock, sqlite3_try};
 use crate::{
-    Code, DatabaseNotFound, Error, NotThreadSafe, OpenOptions, Result, Statement, Text,
-    Transaction, TransactionBehavior,
+    Code, DatabaseNotFound, Error, NotThreadSafe, OpenOptions, Result, Statement, Transaction,
+    TransactionBehavior,
 };
 
 /// A collection of flags use to prepare a statement.
@@ -254,6 +256,8 @@ unsafe fn prepare_on(
         let ptr = stmt.as_ptr().cast();
         let len = i32::try_from(stmt.len()).unwrap_or(i32::MAX);
 
+        let lock = DatabaseLock::new(db.as_ptr());
+
         let code = ffi::sqlite3_prepare_v3(
             db.as_ptr(),
             ptr,
@@ -264,11 +268,10 @@ unsafe fn prepare_on(
         );
 
         if code != ffi::SQLITE_OK {
-            return Err(Error::new(
-                Code::from_raw(code),
-                c_to_error_text(ffi::sqlite3_errmsg(db.as_ptr())),
-            ));
+            return Err(lock.error(code));
         }
+
+        drop(lock);
 
         // SQLite returns a NULL statement with SQLITE_OK when the input
         // only contains whitespace or comments.
@@ -745,7 +748,7 @@ impl Connection {
                 let l = i32::try_from(len).unwrap_or(i32::MAX);
 
                 sqlite3_try!(
-                    self,
+                    self.raw.as_ptr(),
                     ffi::sqlite3_prepare_v3(
                         self.raw.as_ptr(),
                         ptr,
@@ -809,7 +812,7 @@ impl Connection {
         unsafe {
             let onoff = i32::from(enabled);
             sqlite3_try!(
-                self,
+                self.raw.as_ptr(),
                 ffi::sqlite3_extended_result_codes(self.raw.as_ptr(), onoff)
             );
         }
@@ -819,10 +822,9 @@ impl Connection {
 
     /// Get the last error message for this connection.
     ///
-    /// When operating in multi-threaded environment, the error message seen
-    /// here might not correspond to the query that failed unless some kind of
-    /// external synchronization is in use which is the recommended way to use
-    /// sqlite.
+    /// If statements of this connection are used by other threads, this might be
+    /// the message of one of their errors. An [`Error`] always has the message
+    /// of the call it was returned from.
     ///
     /// This is only meaningful if an error has occurred. If no errors have
     /// occurred, this returns a non-erroneous message like `"not an error"`
@@ -847,8 +849,11 @@ impl Connection {
     /// assert_eq!(c.error_message(), "UNIQUE constraint failed: users.name");
     /// # Ok::<_, sqll::Error>(())
     /// ```
-    pub fn error_message(&self) -> &Text {
-        unsafe { c_to_error_text(ffi::sqlite3_errmsg(self.raw.as_ptr())) }
+    #[cfg(feature = "alloc")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+    pub fn error_message(&self) -> String {
+        // SAFETY: The connection is open for as long as `self` is.
+        unsafe { DatabaseLock::new(self.raw.as_ptr()).message() }
     }
 
     /// Build a prepared statement with default options.
@@ -1357,7 +1362,7 @@ impl Connection {
             // NB: The old callback is dropped when we set the new one here.
             // SQLite no longer refers to it.
             self.set_busy_callback(Some(callback));
-            sqlite3_try!(self, result);
+            sqlite3_try!(self.raw.as_ptr(), result);
         }
 
         Ok(())
@@ -1384,7 +1389,7 @@ impl Connection {
     pub fn clear_busy_handler(&mut self) -> Result<()> {
         unsafe {
             sqlite3_try! {
-                self,
+                self.raw.as_ptr(),
                 ffi::sqlite3_busy_handler(
                     self.raw.as_ptr(),
                     None,
@@ -1416,7 +1421,7 @@ impl Connection {
     pub fn busy_timeout(&mut self, ms: c_int) -> Result<()> {
         unsafe {
             sqlite3_try! {
-                self,
+                self.raw.as_ptr(),
                 ffi::sqlite3_busy_timeout(
                     self.raw.as_ptr(),
                     ms
@@ -1644,7 +1649,7 @@ impl Connection {
 
         unsafe {
             sqlite3_try! {
-                self,
+                self.raw.as_ptr(),
                 ffi::sqlite3_deserialize(
                     self.raw.as_ptr(),
                     name.as_ptr(),

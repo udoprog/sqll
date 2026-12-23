@@ -8,11 +8,6 @@ use anyhow::Result;
 
 use crate::{Connection, OpenOptions, State, ffi};
 
-unsafe extern "C" {
-    // Returns NULL unless the connection is in the "serialized" threading mode.
-    fn sqlite3_db_mutex(db: *mut ffi::sqlite3) -> *mut core::ffi::c_void;
-}
-
 fn rw() -> OpenOptions {
     let mut options = OpenOptions::new();
     options.read_write().create();
@@ -22,8 +17,9 @@ fn rw() -> OpenOptions {
 fn is_serialized(c: &Connection) -> Result<bool> {
     let stmt = c.prepare("SELECT 1")?;
 
-    // SAFETY: The statement and its connection are alive.
-    let mutex = unsafe { sqlite3_db_mutex(ffi::sqlite3_db_handle(stmt.as_ptr())) };
+    // SAFETY: The statement and its connection are alive. This returns NULL
+    // unless the connection is in the "serialized" threading mode.
+    let mutex = unsafe { ffi::sqlite3_db_mutex(ffi::sqlite3_db_handle(stmt.as_ptr())) };
     Ok(!mutex.is_null())
 }
 
@@ -114,4 +110,71 @@ fn connection_and_statement_on_different_threads() -> Result<()> {
     writer.join().unwrap()?;
     assert_eq!(total, 20 * 500_500);
     Ok(())
+}
+
+/// An error message outlives the errors which come after it.
+#[test]
+#[cfg(feature = "alloc")]
+fn error_message_is_owned() {
+    let c = crate::Connection::open_in_memory().unwrap();
+
+    c.execute("SELECT * FROM first_missing").unwrap_err();
+    let message = c.error_message();
+    c.execute("SELECT * FROM second_missing").unwrap_err();
+
+    assert_eq!(message, "no such table: first_missing");
+    assert_eq!(c.error_message(), "no such table: second_missing");
+}
+
+/// Every error has the message of its own call, when a connection and one of
+/// its statements fail on different threads.
+#[test]
+#[cfg(all(feature = "alloc", feature = "threadsafe"))]
+fn errors_on_two_threads() {
+    use alloc::string::ToString;
+
+    let c = crate::Connection::open_in_memory().unwrap();
+    c.execute("CREATE TABLE t (n INTEGER CHECK (n > 0))")
+        .unwrap();
+
+    let stmt = c.prepare("INSERT INTO t VALUES (?)").unwrap();
+    // SAFETY: The connection is serialized.
+    let mut stmt = unsafe { stmt.into_send().unwrap() };
+
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            for _ in 0..2000 {
+                let e = stmt.execute(0).unwrap_err();
+                assert_eq!(e.to_string(), "CHECK constraint failed: n > 0");
+                stmt.reset().unwrap();
+            }
+        });
+
+        scope.spawn(move || {
+            for n in 0..2000 {
+                let e = c.execute(alloc::format!("SELECT * FROM t{n}")).unwrap_err();
+                assert_eq!(e.to_string(), alloc::format!("no such table: t{n}"));
+            }
+        });
+    });
+}
+
+/// Errors from binding do not go through the connection, but have the same
+/// message.
+#[test]
+#[cfg(feature = "alloc")]
+fn bind_error_message() {
+    use alloc::string::ToString;
+
+    let c = crate::Connection::open_in_memory().unwrap();
+    let mut stmt = c.prepare("SELECT ?").unwrap();
+
+    let e = stmt.bind_value(crate::Index::BIND + 1, 1).unwrap_err();
+    assert_eq!(e.code(), crate::Code::RANGE);
+    assert_eq!(e.to_string(), c.error_message());
+
+    assert!(stmt.step().unwrap().is_row());
+    let e = stmt.bind_value(crate::Index::BIND, 1).unwrap_err();
+    assert_eq!(e.code(), crate::Code::MISUSE);
+    assert_eq!(e.to_string(), c.error_message());
 }

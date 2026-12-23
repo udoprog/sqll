@@ -67,3 +67,28 @@
 #[allow(clippy::all, warnings)]
 mod base;
 pub use base::*;
+
+// SQLite leaves these out when it is built without thread safety, where there
+// is nothing to lock. They take precedence over the ones in `base`.
+#[cfg(all(feature = "bundled", not(feature = "threadsafe")))]
+mod mutex {
+    use crate::sqlite3_mutex;
+
+    /// Does nothing, since SQLite is built without thread safety.
+    ///
+    /// # Safety
+    ///
+    /// This is always safe to call.
+    #[inline]
+    pub unsafe fn sqlite3_mutex_enter(_: *mut sqlite3_mutex) {}
+
+    /// Does nothing, since SQLite is built without thread safety.
+    ///
+    /// # Safety
+    ///
+    /// This is always safe to call.
+    #[inline]
+    pub unsafe fn sqlite3_mutex_leave(_: *mut sqlite3_mutex) {}
+}
+#[cfg(all(feature = "bundled", not(feature = "threadsafe")))]
+pub use self::mutex::{sqlite3_mutex_enter, sqlite3_mutex_leave};

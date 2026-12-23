@@ -225,6 +225,20 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn sqlite3_db_handle(arg1: *mut sqlite3_stmt) -> *mut sqlite3;
 }
+#[repr(C)]
+#[derive(Debug)]
+pub struct sqlite3_mutex {
+    _unused: [u8; 0],
+}
+unsafe extern "C" {
+    pub fn sqlite3_mutex_enter(arg1: *mut sqlite3_mutex);
+}
+unsafe extern "C" {
+    pub fn sqlite3_mutex_leave(arg1: *mut sqlite3_mutex);
+}
+unsafe extern "C" {
+    pub fn sqlite3_db_mutex(arg1: *mut sqlite3) -> *mut sqlite3_mutex;
+}
 unsafe extern "C" {
     pub fn sqlite3_db_readonly(
         db: *mut sqlite3,

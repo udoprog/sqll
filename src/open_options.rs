@@ -11,7 +11,7 @@ use alloc::ffi::CString;
 use std::path::Path;
 
 use crate::ffi;
-use crate::utils::c_to_error_text;
+use crate::utils::errmsg;
 use crate::{Code, Connection, Error, Result};
 
 /// Opening an SQLite connection.
@@ -786,10 +786,7 @@ impl OpenOptions {
             let raw = raw.assume_init();
 
             if code != ffi::SQLITE_OK {
-                let error = Error::new(
-                    Code::from_raw(code),
-                    c_to_error_text(ffi::sqlite3_errmsg(raw)),
-                );
+                let error = Error::new(Code::from_raw(code), errmsg(raw));
                 ffi::sqlite3_close_v2(raw);
                 return Err(error);
             }

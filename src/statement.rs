@@ -12,7 +12,7 @@ use crate::bytes;
 use crate::connection::HandleRef;
 use crate::ffi;
 use crate::ty::Type;
-use crate::utils::{c_to_error_text, c_to_text, sqlite3_try};
+use crate::utils::{DatabaseLock, c_to_text};
 use crate::{
     Bind, BindValue, Code, Column, Columns as ColumnsTrait, Connection, Error, FromColumn,
     FromUnsizedColumn, Index, NotThreadSafe, Parameters, Result, Row, Text, ValueType,
@@ -228,15 +228,6 @@ impl Statement {
     #[inline]
     pub(super) fn as_ptr_mut(&mut self) -> *mut ffi::sqlite3_stmt {
         self.raw.as_ptr()
-    }
-
-    #[inline]
-    pub(crate) fn error_message(&self) -> &Text {
-        unsafe {
-            let db = ffi::sqlite3_db_handle(self.as_ptr());
-            let msg_ptr = ffi::sqlite3_errmsg(db);
-            c_to_error_text(msg_ptr)
-        }
     }
 
     /// Coerce this statement into a [`SendStatement`] which can be sent across
@@ -588,10 +579,12 @@ impl Statement {
     pub fn step(&mut self) -> Result<State> {
         // SAFETY: We own the raw handle to this statement.
         unsafe {
+            let lock = DatabaseLock::new(ffi::sqlite3_db_handle(self.raw.as_ptr()));
+
             match ffi::sqlite3_step(self.raw.as_ptr()) {
                 ffi::SQLITE_ROW => Ok(State::Row),
                 ffi::SQLITE_DONE => Ok(State::Done),
-                code => Err(Error::new(Code::from_raw(code), self.error_message())),
+                code => Err(lock.error(code)),
             }
         }
     }
@@ -1703,6 +1696,24 @@ impl Statement {
     }
 }
 
+/// Convert the result of binding a parameter.
+///
+/// Every way in which this fails has the message of its code, so there is no
+/// need to get it from the connection.
+#[inline]
+fn bind_result(code: c_int) -> Result<()> {
+    if code == ffi::SQLITE_OK {
+        return Ok(());
+    }
+
+    // SAFETY: This returns a static string for every code.
+    let message = unsafe { c_to_text(ffi::sqlite3_errstr(code)) };
+    Err(Error::new(
+        Code::from_raw(code),
+        message.unwrap_or(Text::from_bytes(b"unknown error")),
+    ))
+}
+
 impl Parameters for Statement {
     #[inline]
     fn bind_parameter_index(&self, parameter: &CStr) -> Option<Index> {
@@ -1712,7 +1723,7 @@ impl Parameters for Statement {
     #[inline]
     fn bind_null(&mut self, index: Index) -> Result<()> {
         unsafe {
-            sqlite3_try!(self, ffi::sqlite3_bind_null(self.as_ptr_mut(), index.raw()));
+            bind_result(ffi::sqlite3_bind_null(self.as_ptr_mut(), index.raw()))?;
         }
 
         Ok(())
@@ -1721,10 +1732,11 @@ impl Parameters for Statement {
     #[inline]
     fn bind_integer(&mut self, index: Index, value: i64) -> Result<()> {
         unsafe {
-            sqlite3_try!(
-                self,
-                ffi::sqlite3_bind_int64(self.as_ptr_mut(), index.raw(), value)
-            );
+            bind_result(ffi::sqlite3_bind_int64(
+                self.as_ptr_mut(),
+                index.raw(),
+                value,
+            ))?;
         }
 
         Ok(())
@@ -1733,10 +1745,11 @@ impl Parameters for Statement {
     #[inline]
     fn bind_float(&mut self, index: Index, value: f64) -> Result<()> {
         unsafe {
-            sqlite3_try!(
-                self,
-                ffi::sqlite3_bind_double(self.as_ptr_mut(), index.raw(), value)
-            );
+            bind_result(ffi::sqlite3_bind_double(
+                self.as_ptr_mut(),
+                index.raw(),
+                value,
+            ))?;
         }
 
         Ok(())
@@ -1747,10 +1760,13 @@ impl Parameters for Statement {
         let (ptr, len, dealloc) = bytes::alloc(value.as_bytes())?;
 
         unsafe {
-            sqlite3_try!(
-                self,
-                ffi::sqlite3_bind_text(self.as_ptr_mut(), index.raw(), ptr.cast(), len, dealloc)
-            );
+            bind_result(ffi::sqlite3_bind_text(
+                self.as_ptr_mut(),
+                index.raw(),
+                ptr.cast(),
+                len,
+                dealloc,
+            ))?;
         }
 
         Ok(())
@@ -1761,10 +1777,13 @@ impl Parameters for Statement {
         let (ptr, len, dealloc) = bytes::alloc(value)?;
 
         unsafe {
-            sqlite3_try!(
-                self,
-                ffi::sqlite3_bind_blob(self.as_ptr_mut(), index.raw(), ptr, len, dealloc)
-            );
+            bind_result(ffi::sqlite3_bind_blob(
+                self.as_ptr_mut(),
+                index.raw(),
+                ptr,
+                len,
+                dealloc,
+            ))?;
         }
 
         Ok(())
