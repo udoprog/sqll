@@ -1,5 +1,6 @@
 use core::ffi::{CStr, c_int};
 use core::fmt;
+use core::iter::FusedIterator;
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut, Range};
 use core::ptr::NonNull;
@@ -773,6 +774,7 @@ impl Statement {
     {
         Iter {
             stmt: self,
+            done: false,
             _marker: PhantomData,
         }
     }
@@ -828,6 +830,7 @@ impl Statement {
     {
         IntoIter {
             stmt: self,
+            done: false,
             _marker: PhantomData,
         }
     }
@@ -1913,11 +1916,41 @@ impl Drop for Statement {
     }
 }
 
+/// Get the next row for an iterator.
+///
+/// SQLite starts a statement over if it is stepped after it has finished or
+/// failed, so that must not be done.
+#[inline]
+fn next_row<T>(stmt: &mut Statement, done: &mut bool) -> Option<Result<T>>
+where
+    for<'stmt> T: Row<'stmt>,
+{
+    if *done {
+        return None;
+    }
+
+    match stmt.step() {
+        Ok(State::Row) => Some(T::from_row(stmt)),
+        Ok(State::Done) => {
+            *done = true;
+            None
+        }
+        Err(e) => {
+            *done = true;
+            Some(Err(e))
+        }
+    }
+}
+
 /// A typed iterator over the rows produced by a statement.
+///
+/// It ends after the last row, or once the statement fails. A row which can't
+/// be converted is an error, but does not end it.
 ///
 /// See [`Statement::iter`].
 pub struct Iter<'stmt, T> {
     stmt: &'stmt mut Statement,
+    done: bool,
     _marker: PhantomData<T>,
 }
 
@@ -1929,19 +1962,21 @@ where
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        match self.stmt.step() {
-            Ok(State::Row) => Some(T::from_row(self.stmt)),
-            Ok(State::Done) => None,
-            Err(e) => Some(Err(e)),
-        }
+        next_row(self.stmt, &mut self.done)
     }
 }
 
+impl<T> FusedIterator for Iter<'_, T> where for<'stmt> T: Row<'stmt> {}
+
 /// An owned typed iterator over the rows produced by a statement.
+///
+/// It ends after the last row, or once the statement fails. A row which can't
+/// be converted is an error, but does not end it.
 ///
 /// See [`Statement::into_iter`].
 pub struct IntoIter<T> {
     stmt: Statement,
+    done: bool,
     _marker: PhantomData<T>,
 }
 
@@ -1953,13 +1988,11 @@ where
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        match self.stmt.step() {
-            Ok(State::Row) => Some(T::from_row(&mut self.stmt)),
-            Ok(State::Done) => None,
-            Err(e) => Some(Err(e)),
-        }
+        next_row(&mut self.stmt, &mut self.done)
     }
 }
+
+impl<T> FusedIterator for IntoIter<T> where for<'stmt> T: Row<'stmt> {}
 
 /// An iterator over the column names of a statement.
 ///
