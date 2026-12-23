@@ -14,10 +14,14 @@ struct Named {
 }
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
-struct Borrowed<'a>(&'a str);
+struct Borrowed<'a> {
+    value: &'a str,
+}
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
-struct Generic<T>(T);
+struct Generic<T> {
+    value: T,
+}
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
 #[sql(transparent)]
@@ -26,7 +30,9 @@ struct BoxedBlob {
 }
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
-struct BoxedText(Box<str>);
+struct BoxedText {
+    value: Box<str>,
+}
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
 #[sql(integer)]
@@ -90,12 +96,18 @@ fn newtypes() -> Result<()> {
         roundtrip(&c, Named { value: "hi".into() })?,
         Named { value: "hi".into() }
     );
-    assert_eq!(roundtrip(&c, Generic(1.5f64))?, Generic(1.5));
+    assert_eq!(
+        roundtrip(&c, Generic { value: 1.5f64 })?,
+        Generic { value: 1.5 }
+    );
     assert_eq!(roundtrip(&c, Some(Id(7)))?, Some(Id(7)));
 
     let mut stmt = c.prepare("SELECT ?")?;
-    stmt.bind(Borrowed("borrowed"))?;
-    assert_eq!(stmt.next::<Borrowed<'_>>()?, Some(Borrowed("borrowed")));
+    stmt.bind(Borrowed { value: "borrowed" })?;
+    assert_eq!(
+        stmt.next::<Borrowed<'_>>()?,
+        Some(Borrowed { value: "borrowed" })
+    );
 
     let mut stmt = c.prepare("SELECT NULL")?;
     assert_eq!(stmt.next::<Option<Id>>()?, Some(None));
@@ -111,8 +123,15 @@ fn boxed_newtypes() -> Result<()> {
     };
     assert_eq!(roundtrip(&c, blob)?.data[..], [0xaa, 0xbb]);
     assert_eq!(
-        roundtrip(&c, BoxedText(Box::from("hi")))?,
-        BoxedText(Box::from("hi"))
+        roundtrip(
+            &c,
+            BoxedText {
+                value: Box::from("hi")
+            }
+        )?,
+        BoxedText {
+            value: Box::from("hi")
+        }
     );
     assert_eq!(roundtrip(&c, Box::<[u8]>::from([]))?, Box::<[u8]>::from([]));
     assert_eq!(

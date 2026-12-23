@@ -40,10 +40,16 @@ enum EmptyText {}
 enum EmptyInteger {}
 
 #[derive(Debug, PartialEq, Row)]
-struct Third(#[sql(index = 2)] i64);
+struct Third {
+    #[sql(index = 2)]
+    value: i64,
+}
 
 #[derive(Bind)]
-struct BindThird(#[sql(index = 2)] i64);
+struct BindThird {
+    #[sql(index = 2)]
+    value: i64,
+}
 
 #[derive(Bind)]
 struct Mixed {
@@ -104,7 +110,10 @@ fn skipped_indexes_are_counted() {
 
     let stmt = send(&c, "SELECT 1, 2, 3");
     let mut stmt = TypedStatement::<(), Third>::try_from(stmt).unwrap();
-    assert_eq!(stmt.query().unwrap().first().unwrap(), Some(Third(3)));
+    assert_eq!(
+        stmt.query().unwrap().first().unwrap(),
+        Some(Third { value: 3 })
+    );
 
     let stmt = send(&c, "SELECT 1");
     assert!(TypedStatement::<(), Third>::try_from(stmt).is_err());

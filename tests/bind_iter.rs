@@ -44,7 +44,7 @@ fn bind_iter_mixed_values() -> Result<()> {
     let c = setup()?;
     let mut stmt = c.prepare("SELECT name FROM users WHERE age IS ? OR name = ? ORDER BY name")?;
 
-    stmt.bind_iter([OwnedValue::Null, OwnedValue::from("Carol")])?;
+    stmt.bind_iter([OwnedValue::null(), OwnedValue::from("Carol")])?;
     let names = stmt.iter::<String>().collect::<Result<Vec<_>>>()?;
     assert_eq!(names, ["Bob", "Carol"]);
 
@@ -89,13 +89,13 @@ fn owned_value_round_trip() -> Result<()> {
     c.execute("CREATE TABLE test (value)")?;
 
     let values = [
-        OwnedValue::Null,
-        OwnedValue::Integer(i64::MIN),
-        OwnedValue::Float(-0.5),
-        OwnedValue::Text(String::new()),
-        OwnedValue::Text(String::from("hello")),
-        OwnedValue::Blob(Vec::new()),
-        OwnedValue::Blob(vec![0, 1, 2]),
+        OwnedValue::null(),
+        OwnedValue::integer(i64::MIN),
+        OwnedValue::float(-0.5),
+        OwnedValue::text(""),
+        OwnedValue::text("hello"),
+        OwnedValue::blob([]),
+        OwnedValue::blob(vec![0, 1, 2]),
     ];
 
     let mut insert = c.prepare("INSERT INTO test (value) VALUES (?)")?;

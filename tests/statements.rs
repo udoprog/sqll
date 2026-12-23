@@ -167,11 +167,13 @@ fn test_setup_error_surfaces() -> Result<()> {
 }
 
 #[derive(Debug)]
-struct MigrationError(u32);
+struct MigrationError {
+    value: u32,
+}
 
 impl fmt::Display for MigrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "migration #{} failed", self.0)
+        write!(f, "migration #{} failed", self.value)
     }
 }
 
@@ -188,7 +190,7 @@ fn test_setup_custom_error() -> Result<()> {
     // The write setup can fail with the application's own error type, which
     // comes back as the source of the pool error.
     let result = PoolBuilder::new(options, 1)
-        .with_write_setup(|_| Err(MigrationError(3)))
+        .with_write_setup(|_| Err(MigrationError { value: 3 }))
         .open::<Read, Write>(&path);
 
     let Err(error) = result else {
@@ -199,12 +201,12 @@ fn test_setup_custom_error() -> Result<()> {
     assert_eq!(source.to_string(), "migration #3 failed");
     assert!(matches!(
         source.downcast_ref::<MigrationError>(),
-        Some(MigrationError(3))
+        Some(MigrationError { value: 3 })
     ));
 
     // The same for the read setup, which runs on every read connection.
     let result = PoolBuilder::new(options, 2)
-        .with_read_setup(|_| Err(MigrationError(4)))
+        .with_read_setup(|_| Err(MigrationError { value: 4 }))
         .open::<Read, Write>(&path);
 
     let Err(error) = result else {
@@ -215,7 +217,7 @@ fn test_setup_custom_error() -> Result<()> {
     let source = error.source().expect("setup error is the source");
     assert!(matches!(
         source.downcast_ref::<MigrationError>(),
-        Some(MigrationError(4))
+        Some(MigrationError { value: 4 })
     ));
 
     // And with anyhow, whose error converts into the boxed source.

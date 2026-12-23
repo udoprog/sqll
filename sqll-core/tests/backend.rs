@@ -1,6 +1,6 @@
 //! The traits used without SQLite, with a statement which is kept in memory.
 
-use core::ffi::CStr;
+use core::ffi::{CStr, c_int};
 
 use sqll_core::{
     Bind, Code, Column, Columns, Error, Index, OwnedValue, Parameters, Result, Row, Text, ValueType,
@@ -16,7 +16,7 @@ impl Memory {
     fn new(names: &[&'static CStr]) -> Self {
         Self {
             names: names.to_vec(),
-            values: vec![OwnedValue::Null; names.len()],
+            values: vec![OwnedValue::null(); names.len()],
         }
     }
 
@@ -29,8 +29,8 @@ impl Memory {
         Ok(())
     }
 
-    fn get(&self, column: Column) -> &OwnedValue {
-        &self.values[column.raw() as usize]
+    fn get(&self, column: Column) -> Option<&OwnedValue> {
+        self.values.get(usize::try_from(column.raw()).ok()?)
     }
 }
 
@@ -41,15 +41,15 @@ impl Parameters for Memory {
     }
 
     fn bind_null(&mut self, index: Index) -> Result<()> {
-        self.bind(index, OwnedValue::Null)
+        self.bind(index, OwnedValue::null())
     }
 
     fn bind_integer(&mut self, index: Index, value: i64) -> Result<()> {
-        self.bind(index, OwnedValue::Integer(value))
+        self.bind(index, OwnedValue::integer(value))
     }
 
     fn bind_float(&mut self, index: Index, value: f64) -> Result<()> {
-        self.bind(index, OwnedValue::Float(value))
+        self.bind(index, OwnedValue::float(value))
     }
 
     fn bind_text(&mut self, index: Index, value: &Text) -> Result<()> {
@@ -63,14 +63,13 @@ impl Parameters for Memory {
 }
 
 impl Columns for Memory {
+    fn column_count(&self) -> c_int {
+        c_int::try_from(self.values.len()).unwrap()
+    }
+
     fn column_type(&self, column: Column) -> ValueType {
-        match self.get(column) {
-            OwnedValue::Null => ValueType::NULL,
-            OwnedValue::Integer(..) => ValueType::INTEGER,
-            OwnedValue::Float(..) => ValueType::FLOAT,
-            OwnedValue::Text(..) => ValueType::TEXT,
-            OwnedValue::Blob(..) => ValueType::BLOB,
-        }
+        self.get(column)
+            .map_or(ValueType::NULL, |value| value.column_type())
     }
 
     fn column_name(&self, _: Column) -> Option<&Text> {
@@ -78,39 +77,35 @@ impl Columns for Memory {
     }
 
     fn column_len(&mut self, column: Column) -> Result<usize> {
-        match self.get(column) {
-            OwnedValue::Text(value) => Ok(value.len()),
-            OwnedValue::Blob(value) => Ok(value.len()),
-            _ => Err(Error::mismatch("not text or a blob")),
+        if let Ok(text) = self.column_text(column) {
+            return Ok(text.as_bytes().len());
         }
+
+        Ok(self.column_blob(column)?.len())
     }
 
     fn column_integer(&self, column: Column) -> Result<i64> {
-        match self.get(column) {
-            OwnedValue::Integer(value) => Ok(*value),
-            _ => Err(Error::mismatch("not an integer")),
-        }
+        self.get(column)
+            .and_then(OwnedValue::as_integer)
+            .ok_or_else(|| Error::mismatch("not an integer"))
     }
 
     fn column_float(&self, column: Column) -> Result<f64> {
-        match self.get(column) {
-            OwnedValue::Float(value) => Ok(*value),
-            _ => Err(Error::mismatch("not a float")),
-        }
+        self.get(column)
+            .and_then(OwnedValue::as_float)
+            .ok_or_else(|| Error::mismatch("not a float"))
     }
 
     fn column_text(&self, column: Column) -> Result<&Text> {
-        match self.get(column) {
-            OwnedValue::Text(value) => Ok(Text::new(value)),
-            _ => Err(Error::mismatch("not text")),
-        }
+        self.get(column)
+            .and_then(OwnedValue::as_text)
+            .ok_or_else(|| Error::mismatch("not text"))
     }
 
     fn column_blob(&self, column: Column) -> Result<&[u8]> {
-        match self.get(column) {
-            OwnedValue::Blob(value) => Ok(value),
-            _ => Err(Error::mismatch("not a blob")),
-        }
+        self.get(column)
+            .and_then(OwnedValue::as_blob)
+            .ok_or_else(|| Error::mismatch("not a blob"))
     }
 }
 

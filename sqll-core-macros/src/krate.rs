@@ -14,12 +14,24 @@ pub(super) enum Krate {
 
 impl Krate {
     /// The path used without a `crate` attribute.
-    pub(super) fn default_path(self) -> Path {
+    fn default_path(self) -> Path {
         match self {
             Krate::Sqll => syn::parse_quote!(::sqll),
             Krate::Core => syn::parse_quote!(::sqll_core),
         }
     }
+}
+
+/// The path of the module which has everything that generated code uses.
+///
+/// Generated code only refers to items through this module. That way it can use
+/// ones which are added to `sqll-core` later, even through an `sqll` which was
+/// published before that.
+pub(super) fn items(path: Option<Path>, krate: Krate) -> Path {
+    let mut path = path.unwrap_or_else(|| krate.default_path());
+    let ident = Ident::new("__derive", Span::call_site());
+    path.segments.push(ident.into());
+    path
 }
 
 /// Parse `#[sql(crate)]`, which is the current crate, or

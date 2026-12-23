@@ -16,6 +16,8 @@ enum Status {
 
 #[derive(FromColumn)]
 #[sql(integer)]
-struct Id(i64);
+struct Id {
+    value: i64,
+}
 
 fn main() {}

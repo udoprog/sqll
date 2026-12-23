@@ -15,6 +15,7 @@ use syn::{
     LitCStr, LitInt, LitStr, Member, Path, PathArguments, PathSegment, Type,
 };
 
+use crate::attr;
 use crate::krate::{self, Krate};
 use crate::marker;
 
@@ -25,6 +26,13 @@ pub(super) enum What {
 }
 
 impl What {
+    fn name(self) -> &'static str {
+        match self {
+            What::Bind => "Bind",
+            What::Row => "Row",
+        }
+    }
+
     fn offset_index(&self) -> isize {
         match self {
             What::Bind => 1,
@@ -142,10 +150,10 @@ pub(super) fn expand(input: TokenStream, what: What, krate: Krate) -> TokenStrea
     out
 }
 
+#[derive(Default)]
 struct Attrs {
-    crate_path: Path,
-    core_path: Path,
-    named: bool,
+    crate_path: Option<Path>,
+    named: Option<()>,
     marker: Option<Ident>,
 }
 
@@ -158,12 +166,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
         }
     };
 
-    let mut attrs = Attrs {
-        crate_path: krate.default_path(),
-        core_path: syn::parse_quote!(::core),
-        named: false,
-        marker: None,
-    };
+    let mut attrs = Attrs::default();
 
     for attr in &input.attrs {
         if !attr.path().is_ident("sql") {
@@ -172,8 +175,8 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
 
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("crate") {
-                attrs.crate_path = krate::parse(&meta)?;
-                return Ok(());
+                let path = krate::parse(&meta)?;
+                return attr::set(&mut attrs.crate_path, &meta.path, path);
             }
 
             if meta.path.is_ident("marker") {
@@ -181,13 +184,12 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
             }
 
             if meta.path.is_ident("named") {
-                attrs.named = true;
-                return Ok(());
+                return attr::set(&mut attrs.named, &meta.path, ());
             }
 
             Err(Error::new_spanned(
                 meta.path,
-                "unknown attribute for `Row` derive",
+                "unsupported attribute, expected `crate`, `marker` or `named`",
             ))
         });
 
@@ -197,12 +199,17 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
         }
     }
 
-    let tokens = Tokens::new(&attrs.crate_path, &attrs.core_path);
+    let crate_path = krate::items(attrs.crate_path.take(), krate);
+    let core_path = syn::parse_quote!(::core);
+    let tokens = Tokens::new(&crate_path, &core_path);
 
     let st = match &input.data {
         Data::Struct(data) => expand_struct(cx, data, &attrs, what)?,
         _ => {
-            cx.spanned(input.ident, "Row can only be derived for structs");
+            cx.spanned(
+                input.ident,
+                format_args!("`{}` can only be derived for structs", what.name()),
+            );
             return Err(());
         }
     };
@@ -238,14 +245,14 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
                 .zip(bindings.iter())
                 .map(|(field, binding)| match binding {
                     Binding::Index(n) => quote! {
-                        #bind_value_t::bind_value(&self.#field, stmt, #index::from_raw(#n))?;
+                        #bind_value_t::bind_value(&self.#field, __stmt, #index::from_raw(#n))?;
                     },
                     Binding::Name(name) => quote! {{
-                        let ::core::option::Option::Some(index) = #parameters_t::bind_parameter_index(stmt, #name) else {
+                        let ::core::option::Option::Some(__index) = #parameters_t::bind_parameter_index(__stmt, #name) else {
                             return #result::Err(#error::new(#code::MISMATCH, ::core::format_args!("bad parameter name {:?}", #name)));
                         };
 
-                        #bind_value_t::bind_value(&self.#field, stmt, index)?;
+                        #bind_value_t::bind_value(&self.#field, __stmt, __index)?;
                     }},
                 });
 
@@ -256,12 +263,12 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
             let expanded = quote! {
                 #[automatically_derived]
                 impl #impl_generics #bind_t for #ident #ty_generics #where_clause {
-                    const COUNT: usize = #count;
+                    const COUNT: ::core::primitive::usize = #count;
 
                     #[inline]
-                    fn bind<__S>(&self, stmt: &mut __S) -> #result<(), #error>
+                    fn bind<__S>(&self, __stmt: &mut __S) -> #result<(), #error>
                     where
-                        __S: ?Sized + #parameters_t,
+                        __S: ?::core::marker::Sized + #parameters_t,
                     {
                         #(#binds)*
                         #result::Ok(())
@@ -320,7 +327,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
                     continue;
                 };
 
-                let c = quote::format_ident!("v{i}");
+                let c = quote::format_ident!("__v{i}");
 
                 let name = match m {
                     Member::Named(ident) => ident.unraw().to_string(),
@@ -328,8 +335,8 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
                 };
 
                 setup.push(quote! {
-                    let #c = <<#ty as #from_column_t::<#lt>>::Type as #column_type_t>::check(stmt, #column::from_raw(#index))
-                        .map_err(|e: #error| e.with_field(#name))?;
+                    let #c = <<#ty as #from_column_t::<#lt>>::Type as #column_type_t>::check(__stmt, #column::from_raw(#index))
+                        .map_err(|__e: #error| __e.with_field(#name))?;
                 });
 
                 checked.push((m, c, name, *index));
@@ -337,8 +344,8 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
 
             let fields = checked.iter().map(|(m, c, name, index)| {
                 quote! {
-                    #m: #from_column_t::<#lt>::from_column(stmt, #c)
-                        .map_err(|e: #error| e.with_field(#name).with_column(stmt, #column::from_raw(#index)))?
+                    #m: #from_column_t::<#lt>::from_column(__stmt, #c)
+                        .map_err(|__e: #error| __e.with_field(#name).with_column(__stmt, #column::from_raw(#index)))?
                 }
             });
 
@@ -356,21 +363,21 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
             let expanded = quote! {
                 #[automatically_derived]
                 impl #impl_generics #row_t<#lt> for #ident #ty_generics #where_clause {
-                    const COUNT: usize = #count;
+                    const COUNT: ::core::primitive::usize = #count;
 
                     #[inline]
-                    fn from_row<__S>(stmt: &#lt mut __S) -> #result<Self, #error>
+                    fn from_row<__S>(__stmt: &#lt mut __S) -> #result<Self, #error>
                     where
-                        __S: ?Sized + #columns_t,
+                        __S: ?::core::marker::Sized + #columns_t,
                     {
                         #(#setup)*
-                        let stmt: &#lt __S = stmt;
+                        let __stmt: &#lt __S = __stmt;
                         #result::Ok(Self { #(#fields),* })
                     }
                 }
             };
 
-            match marker::typed_row(&input, attrs.marker.as_ref(), &attrs.crate_path) {
+            match marker::typed_row(&input, attrs.marker.as_ref(), &crate_path) {
                 Ok(typed_row) => Ok(quote!(#expanded #typed_row)),
                 Err(err) => {
                     cx.errors.borrow_mut().push(err);
@@ -454,6 +461,7 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
 
     for (position, field) in data.fields.iter().enumerate() {
         let mut name = Name::None;
+        let mut explicit = None;
 
         for attr in &field.attrs {
             if !attr.path().is_ident("sql") {
@@ -462,8 +470,8 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
 
             let result = attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("index") {
-                    index = meta.value()?.parse::<LitInt>()?.base10_parse::<usize>()?;
-                    return Ok(());
+                    index = attr::index(&meta.value()?.parse::<LitInt>()?)?;
+                    return attr::set(&mut explicit, &meta.path, ());
                 }
 
                 if meta.path.is_ident("name") {
@@ -484,7 +492,7 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
 
                 Err(Error::new_spanned(
                     meta.path,
-                    "unknown attribute for `Row` derive",
+                    "unsupported attribute, expected `index` or `name`",
                 ))
             });
 
@@ -510,7 +518,7 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
 
                 Some(LitCStr::new(&c_str, name.span()))
             }
-            (What::Bind, Name::None, Some(ident)) if attrs.named => {
+            (What::Bind, Name::None, Some(ident)) if attrs.named.is_some() => {
                 let name = format!(":{}", ident.unraw());
 
                 let Ok(c_str) = CString::new(name.clone()) else {
@@ -523,8 +531,11 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
 
                 Some(LitCStr::new(&c_str, ident.span()))
             }
-            (What::Bind, Name::None, None) if attrs.named => {
-                cx.spanned(&field.ty, "named fields require field names derive");
+            (What::Bind, Name::None, None) if attrs.named.is_some() => {
+                cx.spanned(
+                    &field.ty,
+                    "`named` can only be used with fields which have a name",
+                );
                 continue;
             }
             _ => None,

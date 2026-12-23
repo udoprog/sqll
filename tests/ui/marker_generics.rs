@@ -26,7 +26,9 @@ struct Const<'stmt, const N: usize>(&'stmt str, [u8; N]);
 
 #[derive(FromColumn)]
 #[sql(marker = OwnedColumn)]
-struct OwnedName(String);
+struct OwnedName {
+    value: String,
+}
 
 #[derive(FromColumn)]
 #[sql(integer, marker = LevelColumn)]

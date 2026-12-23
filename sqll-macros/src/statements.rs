@@ -67,7 +67,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
 
     let mut read_only = false;
     let mut lazy = false;
-    let mut crate_path = krate::default_path();
+    let mut crate_path = None;
 
     for a in &st.attrs {
         if !a.path().is_ident("sql") {
@@ -86,7 +86,15 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
             }
 
             if s.path.is_ident("crate") {
-                crate_path = krate::parse(&s)?;
+                let path = krate::parse(&s)?;
+
+                if crate_path.replace(path).is_some() {
+                    return Err(Error::new_spanned(
+                        &s.path,
+                        "`crate` may only be specified once",
+                    ));
+                }
+
                 return Ok(());
             }
 
@@ -101,6 +109,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
         }
     }
 
+    let crate_path = crate_path.unwrap_or_else(krate::default_path);
     let connection = quote!(#crate_path::Connection);
     let pool_error = quote!(#crate_path::PoolError);
     let send_statement = quote!(#crate_path::SendStatement);

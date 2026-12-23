@@ -99,6 +99,23 @@ where
     }
 }
 
+/// [`Bind`] implementation for a mutable reference, which binds what it refers
+/// to.
+impl<T> Bind for &mut T
+where
+    T: ?Sized + Bind,
+{
+    const COUNT: usize = T::COUNT;
+
+    #[inline]
+    fn bind<S>(&self, stmt: &mut S) -> Result<(), Error>
+    where
+        S: ?Sized + Parameters,
+    {
+        (**self).bind(stmt)
+    }
+}
+
 /// [`Bind`] implementation for an empty binding.
 ///
 /// Calling something with this argument causes no parameters to be bound.

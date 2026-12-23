@@ -6,19 +6,12 @@ use quote::quote;
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, Error, GenericParam, Ident, Path};
 
+use crate::attr;
+
 /// Parse the value of `#[sql(marker = ..)]`.
 pub(super) fn parse(marker: &mut Option<Ident>, meta: &ParseNestedMeta<'_>) -> Result<(), Error> {
     let value = meta.value()?.parse()?;
-
-    if marker.is_some() {
-        return Err(Error::new_spanned(
-            &meta.path,
-            "`marker` may only be specified once",
-        ));
-    }
-
-    *marker = Some(value);
-    Ok(())
+    attr::set(marker, &meta.path, value)
 }
 
 /// Implement `TypedRow` for a type which implements `Row`.
@@ -77,6 +70,7 @@ fn expand(
 
         return Ok(quote! {
             #[doc = #doc]
+            #[allow(clippy::empty_enums)]
             #vis enum #marker {}
 
             #[automatically_derived]

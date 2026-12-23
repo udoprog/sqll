@@ -29,7 +29,7 @@ error: `marker` is only supported on structs with exactly one lifetime and no ot
    |                ^^^^^^^^^^^
 
 error: `marker` is only supported on structs with exactly one lifetime and no other generics
-  --> tests/ui/marker_generics.rs:32:25
+  --> tests/ui/marker_generics.rs:34:25
    |
-32 | #[sql(integer, marker = LevelColumn)]
+34 | #[sql(integer, marker = LevelColumn)]
    |                         ^^^^^^^^^^^

@@ -123,7 +123,9 @@ pub trait TypedRow {
 /// }
 ///
 /// #[derive(FromColumn)]
-/// struct Created(Timestamp);
+/// struct Created {
+///     value: Timestamp,
+/// }
 ///
 /// #[derive(Statements)]
 /// struct Read {
@@ -134,7 +136,7 @@ pub trait TypedRow {
 /// let mut c = Connection::open_in_memory()?;
 /// let mut read = Read::build(&mut c)?;
 ///
-/// let Created(timestamp) = read.created.query()?.first()?.expect("missing row");
+/// let Created { value: timestamp } = read.created.query()?.first()?.expect("missing row");
 /// assert_eq!(timestamp.seconds, 1767675413);
 /// # Ok::<_, Box<dyn core::error::Error>>(())
 /// ```
@@ -161,8 +163,10 @@ pub trait TypedColumn {
 /// until the next row is read. Use `Option<Ref<str>>` if the column can be
 /// `NULL`.
 ///
-/// It can be used with any `T` for which `&T` implements [`FromColumn`], which
-/// are the unsized types `str`, `[u8]` and [`Text`](crate::Text).
+/// It can be used with any `T` which implements [`FromUnsizedColumn`], such as
+/// `str`, `[u8]` and [`Text`](crate::Text).
+///
+/// [`FromUnsizedColumn`]: crate::FromUnsizedColumn
 ///
 /// This is only ever used as a type, it has no values.
 ///
@@ -211,6 +215,18 @@ where
     for<'stmt> T::Column<'stmt>: FromColumn<'stmt, Type: NotNull>,
 {
     type Column<'stmt> = Option<T::Column<'stmt>>;
+
+    #[inline]
+    fn __only_implemented_by_derives() {}
+}
+
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+impl<T> TypedColumn for Box<T>
+where
+    T: TypedColumn,
+{
+    type Column<'stmt> = Box<T::Column<'stmt>>;
 
     #[inline]
     fn __only_implemented_by_derives() {}

@@ -17,6 +17,7 @@ use syn::{
     Generics, Ident, Lifetime, LifetimeParam, Lit, LitStr, Member, Path, Type, UnOp, Variant,
 };
 
+use crate::attr;
 use crate::krate::{self, Krate};
 use crate::marker;
 
@@ -113,8 +114,9 @@ fn separated(ident: &str, sep: char) -> String {
     out
 }
 
+#[derive(Default)]
 struct Attrs {
-    crate_path: Path,
+    crate_path: Option<Path>,
     marker: Option<Ident>,
     mode: Option<(Mode, Span)>,
     rename_all: Option<(RenameAll, Span)>,
@@ -135,13 +137,7 @@ fn inner(
         }
     };
 
-    let mut attrs = Attrs {
-        crate_path: krate.default_path(),
-        marker: None,
-        mode: None,
-        rename_all: None,
-        transparent: None,
-    };
+    let mut attrs = Attrs::default();
 
     for attr in &input.attrs {
         if !attr.path().is_ident("sql") {
@@ -150,8 +146,8 @@ fn inner(
 
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("crate") {
-                attrs.crate_path = krate::parse(&meta)?;
-                return Ok(());
+                let path = krate::parse(&meta)?;
+                return attr::set(&mut attrs.crate_path, &meta.path, path);
             }
 
             if meta.path.is_ident("marker") {
@@ -159,8 +155,7 @@ fn inner(
             }
 
             if meta.path.is_ident("transparent") {
-                attrs.transparent = Some(meta.path.span());
-                return Ok(());
+                return attr::set(&mut attrs.transparent, &meta.path, meta.path.span());
             }
 
             let mode = if meta.path.is_ident("integer") {
@@ -185,8 +180,8 @@ fn inner(
 
             if meta.path.is_ident("rename_all") {
                 let s: LitStr = meta.value()?.parse()?;
-                attrs.rename_all = Some((RenameAll::parse(&s)?, meta.path.span()));
-                return Ok(());
+                let rename_all = (RenameAll::parse(&s)?, meta.path.span());
+                return attr::set(&mut attrs.rename_all, &meta.path, rename_all);
             }
 
             Err(Error::new_spanned(
@@ -201,7 +196,8 @@ fn inner(
         }
     }
 
-    let tokens = Tokens::new(&attrs.crate_path);
+    let crate_path = krate::items(attrs.crate_path.take(), krate);
+    let tokens = Tokens::new(&crate_path);
 
     let expanded = match &input.data {
         Data::Struct(data) => {
@@ -245,7 +241,7 @@ fn inner(
         return Some(expanded);
     };
 
-    match marker::typed_column(&input, attrs.marker.as_ref(), &attrs.crate_path) {
+    match marker::typed_column(&input, attrs.marker.as_ref(), &crate_path) {
         Ok(typed_column) => Some(quote!(#expanded #typed_column)),
         Err(err) => {
             errors.push(err);
@@ -358,12 +354,12 @@ fn expand_struct(
                     type Type = <#ty as #from_column_t<#lt>>::Type;
 
                     #[inline]
-                    fn from_column<__S>(stmt: &#lt __S, index: Self::Type) -> #result<Self>
+                    fn from_column<__S>(__stmt: &#lt __S, __index: Self::Type) -> #result<Self>
                     where
-                        __S: ?Sized + #columns_t,
+                        __S: ?::core::marker::Sized + #columns_t,
                     {
                         #result::Ok(Self {
-                            #member: <#ty as #from_column_t<#lt>>::from_column(stmt, index)?,
+                            #member: <#ty as #from_column_t<#lt>>::from_column(__stmt, __index)?,
                         })
                     }
                 }
@@ -379,7 +375,7 @@ fn expand_struct(
                 .push(syn::parse_quote_spanned!(ty.span() => #ty: #bind_value_t));
 
             let body = quote! {
-                <#ty as #bind_value_t>::bind_value(&self.#member, stmt, index)
+                <#ty as #bind_value_t>::bind_value(&self.#member, __stmt, __index)
             };
 
             Some(bind_value_impls(tokens, ident, &generics, body))
@@ -407,9 +403,9 @@ fn bind_value_impls(
         #[automatically_derived]
         impl #impl_generics #bind_value_t for #ident #ty_generics #where_clause {
             #[inline]
-            fn bind_value<__S>(&self, stmt: &mut __S, index: #index_t) -> #result<()>
+            fn bind_value<__S>(&self, __stmt: &mut __S, __index: #index_t) -> #result<()>
             where
-                __S: ?Sized + #parameters_t,
+                __S: ?::core::marker::Sized + #parameters_t,
             {
                 #body
             }
@@ -417,14 +413,14 @@ fn bind_value_impls(
 
         #[automatically_derived]
         impl #impl_generics #bind_t for #ident #ty_generics #where_clause {
-            const COUNT: usize = 1;
+            const COUNT: ::core::primitive::usize = 1;
 
             #[inline]
-            fn bind<__S>(&self, stmt: &mut __S) -> #result<()>
+            fn bind<__S>(&self, __stmt: &mut __S) -> #result<()>
             where
-                __S: ?Sized + #parameters_t,
+                __S: ?::core::marker::Sized + #parameters_t,
             {
-                <Self as #bind_value_t>::bind_value(self, stmt, #index_t::BIND)
+                <Self as #bind_value_t>::bind_value(self, __stmt, #index_t::BIND)
             }
         }
     }
@@ -465,18 +461,17 @@ fn variant_attrs(errors: &mut Vec<Error>, variant: &Variant) -> Option<VariantAt
 
         let result = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("value") {
-                attrs.value = Some(meta.value()?.parse()?);
-                return Ok(());
+                let value = meta.value()?.parse()?;
+                return attr::set(&mut attrs.value, &meta.path, value);
             }
 
             if meta.path.is_ident("rename") {
-                attrs.rename = Some(meta.value()?.parse()?);
-                return Ok(());
+                let rename = meta.value()?.parse()?;
+                return attr::set(&mut attrs.rename, &meta.path, rename);
             }
 
             if meta.path.is_ident("other") {
-                attrs.other = Some(meta.path.span());
-                return Ok(());
+                return attr::set(&mut attrs.other, &meta.path, meta.path.span());
             }
 
             Err(Error::new_spanned(
@@ -495,8 +490,14 @@ fn variant_attrs(errors: &mut Vec<Error>, variant: &Variant) -> Option<VariantAt
 }
 
 /// Evaluate an integer literal, optionally negated.
-fn int_literal(expr: &Expr) -> Result<i64, Error> {
-    const MESSAGE: &str = "expected an integer literal, use `#[sql(value = ..)]` to give a value which is not a literal";
+///
+/// The suffix of a discriminant is checked by the compiler, but that of an
+/// attribute is not.
+fn int_literal(expr: &Expr, attribute: bool) -> Result<i64, Error> {
+    const MESSAGE: &str = "expected an integer literal";
+    const DISCRIMINANT: &str = "expected an integer literal, give the value with `#[sql(value = ..)]` if the discriminant is not one";
+
+    let message = if attribute { MESSAGE } else { DISCRIMINANT };
 
     let (negative, lit) = match expr {
         Expr::Lit(ExprLit { lit, .. }) => (false, lit),
@@ -506,14 +507,21 @@ fn int_literal(expr: &Expr) -> Result<i64, Error> {
             ..
         }) => match &**expr {
             Expr::Lit(ExprLit { lit, .. }) => (true, lit),
-            _ => return Err(Error::new_spanned(expr, MESSAGE)),
+            _ => return Err(Error::new_spanned(expr, message)),
         },
-        _ => return Err(Error::new_spanned(expr, MESSAGE)),
+        _ => return Err(Error::new_spanned(expr, message)),
     };
 
     let Lit::Int(lit) = lit else {
-        return Err(Error::new_spanned(lit, MESSAGE));
+        return Err(Error::new_spanned(lit, message));
     };
+
+    if attribute && !matches!(lit.suffix(), "" | "i64") {
+        return Err(Error::new_spanned(
+            lit,
+            "expected an integer without a suffix",
+        ));
+    }
 
     let n = lit.base10_parse::<i128>()?;
     let n = if negative { -n } else { n };
@@ -600,7 +608,7 @@ fn expand_enum(
                     .or(variant.discriminant.as_ref().map(|(_, e)| e));
 
                 let n = match explicit {
-                    Some(expr) => match int_literal(expr) {
+                    Some(expr) => match int_literal(expr, v.value.is_some()) {
                         Ok(n) => n,
                         Err(err) => {
                             errors.push(err);
@@ -683,8 +691,14 @@ fn expand_enum(
             let (lt, impl_generics) = stmt_lifetime(&input.generics);
 
             let (ty, read) = match mode {
-                Mode::Integer => (tokens.path(&["ty", "Integer"]), quote!(i64)),
-                Mode::Text => (tokens.path(&["ty", "Text"]), quote!(&#lt str)),
+                Mode::Integer => (
+                    tokens.path(&["ty", "Integer"]),
+                    quote!(::core::primitive::i64),
+                ),
+                Mode::Text => (
+                    tokens.path(&["ty", "Text"]),
+                    quote!(&#lt ::core::primitive::str),
+                ),
             };
 
             let arms = variants
@@ -702,7 +716,7 @@ fn expand_enum(
                     };
 
                     quote! {
-                        value => #result::Err(#error::mismatch(::core::format_args!(#message, value))),
+                        __value => #result::Err(#error::mismatch(::core::format_args!(#message, __value))),
                     }
                 }
             };
@@ -716,11 +730,11 @@ fn expand_enum(
                     type Type = #ty;
 
                     #[inline]
-                    fn from_column<__S>(stmt: &#lt __S, index: #ty) -> #result<Self>
+                    fn from_column<__S>(__stmt: &#lt __S, __index: #ty) -> #result<Self>
                     where
-                        __S: ?Sized + #columns_t,
+                        __S: ?::core::marker::Sized + #columns_t,
                     {
-                        match <#read as #from_column_t<#lt>>::from_column(stmt, index)? {
+                        match <#read as #from_column_t<#lt>>::from_column(__stmt, __index)? {
                             #(#arms)*
                             #fallback
                         }
@@ -735,7 +749,7 @@ fn expand_enum(
             // value is what tells the compiler so.
             if variants.is_empty() {
                 let body = quote! {{
-                    let _ = (stmt, index);
+                    let _ = (__stmt, __index);
                     match *self {}
                 }};
 
@@ -743,8 +757,8 @@ fn expand_enum(
             }
 
             let read = match mode {
-                Mode::Integer => quote!(i64),
-                Mode::Text => quote!(&'static str),
+                Mode::Integer => quote!(::core::primitive::i64),
+                Mode::Text => quote!(&'static ::core::primitive::str),
             };
 
             let arms = variants
@@ -752,11 +766,11 @@ fn expand_enum(
                 .map(|(variant, value)| quote!(Self::#variant => #value,));
 
             let body = quote! {
-                let value: #read = match self {
+                let __value: #read = match self {
                     #(#arms)*
                 };
 
-                #bind_value_t::bind_value(&value, stmt, index)
+                #bind_value_t::bind_value(&__value, __stmt, __index)
             };
 
             Some(bind_value_impls(tokens, ident, &input.generics, body))

@@ -1,4 +1,4 @@
-error: expected an integer literal, use `#[sql(value = ..)]` to give a value which is not a literal
+error: expected an integer literal, give the value with `#[sql(value = ..)]` if the discriminant is not one
  --> tests/ui/value_non_literal.rs:8:11
   |
 8 |     Low = BASE,

@@ -53,7 +53,5 @@ mod ty;
 #[doc(inline)]
 pub use self::not_null::NotNull;
 pub(crate) use self::ty::AnyKind;
-#[doc(hidden)]
-pub use self::ty::read_column;
 #[doc(inline)]
 pub use self::ty::{Any, Blob, Float, Integer, Nullable, Text, Type};

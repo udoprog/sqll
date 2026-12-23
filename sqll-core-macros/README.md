@@ -6,7 +6,13 @@
 [<img alt="build status" src="https://img.shields.io/github/actions/workflow/status/udoprog/sqll/ci.yml?branch=main&style=for-the-badge" height="20">](https://github.com/udoprog/sqll/actions?query=branch%3Amain)
 
 Derives for the traits of [`sqll-core`]. Use them through [`sqll-core`] or
-[`sqll`].
+[`sqll`], which also document them. This crate has no stable interface of its
+own, and each version only works with the same version of [`sqll-core`].
+
+* `Bind` binds a struct to the parameters of a statement.
+* `Row` reads a struct from the columns of a row.
+* `BindValue` binds a type as a single value.
+* `FromColumn` reads a type from a single column.
 
 ```rust
 use sqll_core::{Bind, Row};

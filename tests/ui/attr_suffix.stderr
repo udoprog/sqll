@@ -1,0 +1,23 @@
+error: expected an integer without a suffix
+ --> tests/ui/attr_suffix.rs:5:19
+  |
+5 |     #[sql(index = 7banana)]
+  |                   ^^^^^^^
+
+error: expected an integer without a suffix
+  --> tests/ui/attr_suffix.rs:12:19
+   |
+12 |     #[sql(value = 1banana)]
+   |                   ^^^^^^^
+
+error: expected an integer literal
+  --> tests/ui/attr_suffix.rs:19:19
+   |
+19 |     #[sql(value = VALUE)]
+   |                   ^^^^^
+
+error: expected an integer literal, give the value with `#[sql(value = ..)]` if the discriminant is not one
+  --> tests/ui/attr_suffix.rs:26:9
+   |
+26 |     A = VALUE,
+   |         ^^^^^

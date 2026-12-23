@@ -10,7 +10,7 @@ use super::FromColumn;
 /// [`FromColumn`] implementation which returns a newly allocated [`String`].
 ///
 /// For a more memory-efficient way of reading bytes, consider using the
-/// [`FromUnsizedColumn`] implementation for [`str`].
+/// [`FromColumn`] implementation for [`str`].
 ///
 /// # Examples
 ///
@@ -69,7 +69,7 @@ impl FromColumn<'_> for String {
 /// [`FromColumn`] implementation which returns a newly allocated [`Vec`].
 ///
 /// For a more memory-efficient way of reading bytes, consider using the
-/// [`FromUnsizedColumn`] implementation for a byte slice.
+/// [`FromColumn`] implementation for a byte slice.
 ///
 /// # Examples
 ///
@@ -129,7 +129,7 @@ impl FromColumn<'_> for Vec<u8> {
 /// [`str`].
 ///
 /// For a more memory-efficient way of reading text, consider using the
-/// [`FromUnsizedColumn`] implementation for [`str`].
+/// [`FromColumn`] implementation for [`str`].
 ///
 /// # Examples
 ///
@@ -189,7 +189,7 @@ impl FromColumn<'_> for Box<str> {
 /// slice.
 ///
 /// For a more memory-efficient way of reading bytes, consider using the
-/// [`FromUnsizedColumn`] implementation for a byte slice.
+/// [`FromColumn`] implementation for a byte slice.
 ///
 /// # Examples
 ///
@@ -242,5 +242,33 @@ impl FromColumn<'_> for Box<[u8]> {
     {
         let buf = <[u8]>::from_unsized_column(stmt, index)?;
         Ok(Box::from(buf))
+    }
+}
+
+/// [`FromColumn`] implementation for a boxed value.
+///
+/// # Examples
+///
+/// ```
+/// use sqll::Connection;
+///
+/// let c = Connection::open_in_memory()?;
+/// let mut stmt = c.prepare("SELECT 42")?;
+/// assert_eq!(stmt.next::<Box<i64>>()?, Some(Box::new(42)));
+/// # Ok::<_, sqll::Error>(())
+/// ```
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+impl<'stmt, T> FromColumn<'stmt> for Box<T>
+where
+    T: FromColumn<'stmt>,
+{
+    type Type = T::Type;
+
+    #[inline]
+    fn from_column<S>(stmt: &'stmt S, index: Self::Type) -> Result<Self>
+    where
+        S: ?Sized + Columns,
+    {
+        Ok(Box::new(T::from_column(stmt, index)?))
     }
 }

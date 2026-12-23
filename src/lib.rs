@@ -269,8 +269,12 @@
 //!
 //! A library which wants its types to work with this crate should depend on
 //! [`sqll-core`] instead. It has the [`Bind`], [`BindValue`], [`FromColumn`]
-//! and [`Row`] traits and their derives, does not depend on SQLite, and does not
-//! get a new version when SQLite does. Everything in it is also exported here.
+//! and [`Row`] traits and their derives, and does not depend on SQLite. Its types
+//! keep working when an application updates `sqll`, which gets a new version
+//! when SQLite does. Only one version of `sqll` can be part of a program, since
+//! it links to the SQLite library.
+//!
+//! Everything in it is also exported here.
 //!
 //! <br>
 //!
@@ -331,8 +335,8 @@
 //! The rest of the crate needs no feature of its own, including
 //! [`Connection::transaction`], [`JournalMode`] and [`Synchronous`], and the
 //! [`FromColumn`], [`BindValue`], [`Bind`] and [`Row`] traits. A crate which only
-//! implements those traits can depend on sqll with `default-features = false`
-//! and leave how sqlite is linked and threaded to the final binary.
+//! implements those traits should depend on [`sqll-core`], see
+//! [Integrating with `sqll`](#integrating-with-sqll).
 //!
 //! [^sqll-sys]: This is a forwarded sqll-sys option, see [`sqll_sys`].
 //!
@@ -472,6 +476,8 @@ pub use self::prepared::Prepared;
 #[doc(inline)]
 pub use self::typed::{BoundStatement, TryFromSendStatementError, TypedStatement};
 
+#[doc(hidden)]
+pub use sqll_core::__derive;
 #[doc(inline)]
 pub use sqll_core::__private::{Bind, BindValue, FromColumn, Row};
 #[cfg(feature = "alloc")]
@@ -519,6 +525,8 @@ pub use self::version::{lib_version, lib_version_number};
 /// default the `#[sql(index)]` used starts at 0 and is incremented for each
 /// field. This behavior can be modified with attributes.
 ///
+/// Every attribute can be given once.
+///
 /// This derive also supports convenient use of named parameters through
 /// `#[sql(named)]` or a per-field `#[sql(name = ..)]`.
 ///
@@ -545,8 +553,10 @@ pub use self::version::{lib_version, lib_version_number};
 /// The path of the crate which the generated code uses instead of `::sqll`. This
 /// is useful when `sqll` is renamed.
 ///
-/// Without a path, `#[sql(crate)]` uses the current crate. This is for crates
-/// which export the items of `sqll` from their root.
+/// Without a path, `#[sql(crate)]` uses the current crate.
+///
+/// Either has to export everything in `sqll` with `pub use sqll::*`, since the
+/// generated code also uses items which are not documented.
 ///
 /// ```
 /// # extern crate sqll as my_sqll;
@@ -672,7 +682,7 @@ pub use self::version::{lib_version, lib_version_number};
 /// ```
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_core_macros::Bind;
+pub use sqll_core::__private::derives::Bind;
 
 /// Derive macro for [`Row`].
 ///
@@ -692,9 +702,6 @@ pub use sqll_core_macros::Bind;
 ///     name: &'stmt str,
 ///     age: u32,
 /// }
-///
-/// #[derive(Row)]
-/// struct PersonTuple<'stmt>(&'stmt str, u32);
 ///
 /// let mut c = Connection::open_in_memory()?;
 ///
@@ -727,8 +734,10 @@ pub use sqll_core_macros::Bind;
 /// The path of the crate which the generated code uses instead of `::sqll`. This
 /// is useful when `sqll` is renamed.
 ///
-/// Without a path, `#[sql(crate)]` uses the current crate. This is for crates
-/// which export the items of `sqll` from their root.
+/// Without a path, `#[sql(crate)]` uses the current crate.
+///
+/// Either has to export everything in `sqll` with `pub use sqll::*`, since the
+/// generated code also uses items which are not documented.
 ///
 /// ```
 /// # extern crate sqll as my_sqll;
@@ -816,8 +825,9 @@ pub use sqll_core_macros::Bind;
 ///
 /// #### Missing `#[sql(name)]`?
 ///
-/// Unlike the `Bind` derive, there is no `#[sql(name = ..)]` attribute for the
-/// `Row` derive. This is due to the underlying API not efficiently supporting
+/// Columns are always read by their position. The `#[sql(name = ..)]` and
+/// `#[sql(named)]` attributes of the `Bind` derive are accepted, so that both can
+/// be derived for the same struct, but do not change how it is read. This is due to the underlying API not efficiently supporting
 /// this, and implementing it in `sqll` would either require additional
 /// allocations or inefficient per-row lookups.
 ///
@@ -843,7 +853,7 @@ pub use sqll_core_macros::Bind;
 /// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_core_macros::Row;
+pub use sqll_core::__private::derives::Row;
 
 /// Derive macro for [`FromColumn`].
 ///
@@ -860,7 +870,9 @@ pub use sqll_core_macros::Row;
 /// use sqll::{BindValue, Connection, FromColumn};
 ///
 /// #[derive(Debug, PartialEq, FromColumn, BindValue)]
-/// struct UserId(i64);
+/// struct UserId {
+///     value: i64,
+/// }
 ///
 /// #[derive(Debug, PartialEq, FromColumn, BindValue)]
 /// struct Name<'stmt> {
@@ -876,9 +888,9 @@ pub use sqll_core_macros::Row;
 /// "#)?;
 ///
 /// let mut stmt = c.prepare("SELECT id, name FROM users WHERE id = ?")?;
-/// stmt.bind(UserId(2))?;
+/// stmt.bind(UserId { value: 2 })?;
 ///
-/// assert_eq!(stmt.next::<(UserId, Name<'_>)>()?, Some((UserId(2), Name { value: "Bob" })));
+/// assert_eq!(stmt.next::<(UserId, Name<'_>)>()?, Some((UserId { value: 2 }, Name { value: "Bob" })));
 /// # Ok::<_, sqll::Error>(())
 /// ```
 ///
@@ -925,8 +937,10 @@ pub use sqll_core_macros::Row;
 /// The path of the crate which the generated code uses instead of `::sqll`. This
 /// is useful when `sqll` is renamed.
 ///
-/// Without a path, `#[sql(crate)]` uses the current crate. This is for crates
-/// which export the items of `sqll` from their root.
+/// Without a path, `#[sql(crate)]` uses the current crate.
+///
+/// Either has to export everything in `sqll` with `pub use sqll::*`, since the
+/// generated code also uses items which are not documented.
 ///
 /// ```
 /// # extern crate sqll as my_sqll;
@@ -934,7 +948,9 @@ pub use sqll_core_macros::Row;
 ///
 /// #[derive(FromColumn, BindValue)]
 /// #[sql(crate = ::my_sqll)]
-/// struct UserId(i64);
+/// struct UserId {
+///     value: i64,
+/// }
 /// ```
 ///
 /// <br>
@@ -953,7 +969,9 @@ pub use sqll_core_macros::Row;
 ///
 /// #[derive(Debug, PartialEq, FromColumn)]
 /// #[sql(marker = NameColumn)]
-/// struct Name<'stmt>(&'stmt str);
+/// struct Name<'stmt> {
+///     value: &'stmt str,
+/// }
 ///
 /// #[derive(Statements)]
 /// struct Read {
@@ -964,7 +982,7 @@ pub use sqll_core_macros::Row;
 /// let mut c = Connection::open_in_memory()?;
 /// let mut read = Read::build(&mut c)?;
 ///
-/// assert_eq!(read.names.query()?.next_row()?, Some((Name("Alice"), None)));
+/// assert_eq!(read.names.query()?.next_row()?, Some((Name { value: "Alice" }, None)));
 /// # Ok::<_, Box<dyn core::error::Error>>(())
 /// ```
 ///
@@ -982,7 +1000,9 @@ pub use sqll_core_macros::Row;
 ///
 /// #[derive(FromColumn)]
 /// #[sql(transparent)]
-/// struct Checksum([u8; 32]);
+/// struct Checksum {
+///     value: [u8; 32],
+/// }
 /// ```
 ///
 /// <br>
@@ -1056,6 +1076,11 @@ pub use sqll_core_macros::Row;
 /// With `#[sql(text)]`, store each variant as its name converted to
 /// `"lowercase"`, `"UPPERCASE"`, `"snake_case"`, `"SCREAMING_SNAKE_CASE"` or
 /// `"kebab-case"`, unless it is renamed itself.
+///
+/// Every uppercase letter starts a new word, and underscores are kept. So
+/// `HTTPServer` is `h_t_t_p_server` and `Foo_Bar` is `foo__bar` in
+/// `"snake_case"`. Use `#[sql(rename = "..")]` for names where this is not what
+/// is wanted.
 ///
 /// ```
 /// use sqll::{Connection, FromColumn};
@@ -1140,7 +1165,7 @@ pub use sqll_core_macros::Row;
 /// ```
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_core_macros::FromColumn;
+pub use sqll_core::__private::derives::FromColumn;
 
 /// Derive macro for [`BindValue`] and [`Bind`].
 ///
@@ -1157,7 +1182,9 @@ pub use sqll_core_macros::FromColumn;
 /// use sqll::{BindValue, Connection};
 ///
 /// #[derive(BindValue)]
-/// struct UserId(i64);
+/// struct UserId {
+///     value: i64,
+/// }
 ///
 /// #[derive(BindValue)]
 /// #[sql(text, rename_all = "lowercase")]
@@ -1173,11 +1200,11 @@ pub use sqll_core_macros::FromColumn;
 /// "#)?;
 ///
 /// let mut insert = c.prepare("INSERT INTO users (id, role) VALUES (?, ?)")?;
-/// insert.execute((UserId(1), Role::Admin))?;
-/// insert.execute((UserId(2), Role::Guest))?;
+/// insert.execute((UserId { value: 1 }, Role::Admin))?;
+/// insert.execute((UserId { value: 2 }, Role::Guest))?;
 ///
 /// let mut delete = c.prepare("DELETE FROM users WHERE id = ?")?;
-/// assert_eq!(delete.execute(UserId(2))?, 1);
+/// assert_eq!(delete.execute(UserId { value: 2 })?, 1);
 ///
 /// let mut select = c.prepare("SELECT id FROM users WHERE role = ?")?;
 /// select.bind(Role::Admin)?;
@@ -1191,7 +1218,7 @@ pub use sqll_core_macros::FromColumn;
 /// [`COUNT`]: Bind::COUNT
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use sqll_core_macros::BindValue;
+pub use sqll_core::__private::derives::BindValue;
 
 /// Derive macro for the [`Statements`] trait.
 ///
@@ -1546,9 +1573,8 @@ pub use sqll_core_macros::BindValue;
 ///
 /// ## Renamed crate
 ///
-/// When `sqll` is depended on under another name, for instance to support
-/// several versions side by side, `#[sql(crate = ..)]` points the derive at
-/// it:
+/// When `sqll` is depended on under another name, `#[sql(crate = ..)]` points
+/// the derive at it:
 ///
 /// ```
 /// # extern crate sqll as my_sqll;

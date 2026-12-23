@@ -27,11 +27,15 @@ fn setup() -> Result<Connection> {
 
 #[derive(Debug, PartialEq, FromColumn)]
 #[sql(marker = NameColumn)]
-struct Name<'stmt>(&'stmt str);
+struct Name<'stmt> {
+    value: &'stmt str,
+}
 
 /// A column which is implemented by hand, so it can't be declared directly.
 #[derive(Debug, PartialEq)]
-struct Custom(i64);
+struct Custom {
+    value: i64,
+}
 
 impl FromColumn<'_> for Custom {
     type Type = ty::Integer;
@@ -40,13 +44,17 @@ impl FromColumn<'_> for Custom {
     where
         S: ?Sized + Columns,
     {
-        Ok(Self(i64::from_column(stmt, index)?))
+        Ok(Self {
+            value: i64::from_column(stmt, index)?,
+        })
     }
 }
 
 /// Types without a lifetime declare themselves.
 #[derive(Debug, Clone, PartialEq, FromColumn)]
-struct Wrapper<T>(T);
+struct Wrapper<T> {
+    value: T,
+}
 
 #[derive(Debug, Clone, PartialEq, FromColumn)]
 #[sql(text)]
@@ -97,7 +105,7 @@ fn columns() -> Result<()> {
     assert_eq!(text, Text::new("Alice"));
     assert_eq!(data, Some(&[1, 2][..]));
     assert_eq!(age.and_then(|v| v.as_integer()), Some(25));
-    assert_eq!(custom, Some(Name("Alice")));
+    assert_eq!(custom, Some(Name { value: "Alice" }));
 
     let (name, _, data, age, _) = stmt.next_row()?.expect("row");
     assert_eq!(name, "Bob");
@@ -107,9 +115,22 @@ fn columns() -> Result<()> {
 
     let mut stmt = read.mixed.query()?;
     let (name, owned, custom, data, wrapper, user) = stmt.next_row()?.expect("row");
-    assert_eq!((name, custom), (Name("Alice"), Wrapper(Custom(7))));
+    assert_eq!(
+        (name, custom),
+        (
+            Name { value: "Alice" },
+            Wrapper {
+                value: Custom { value: 7 }
+            }
+        )
+    );
     assert_eq!(owned, "Alice");
-    assert_eq!(wrapper, Wrapper(String::from("Alice")));
+    assert_eq!(
+        wrapper,
+        Wrapper {
+            value: String::from("Alice")
+        }
+    );
     assert_eq!(user, Some(User::Alice));
     assert_eq!(data.as_ref().map(|b| b.as_slice()), Some(&[1, 2][..]));
     drop(stmt);
@@ -299,7 +320,7 @@ fn owned_columns() -> Result<()> {
         "'Alice'" => String = String::from("Alice"),
         "'Alice'" => Box<str> = Box::from("Alice"),
         "'Alice'" => User = User::Alice,
-        "'Alice'" => Wrapper<String> = Wrapper(String::from("Alice")),
+        "'Alice'" => Wrapper<String> = Wrapper { value: String::from("Alice") },
     }
 
     let mut stmt =
@@ -311,7 +332,7 @@ fn owned_columns() -> Result<()> {
 
     // `NULL` is one of its values, so it is never optional.
     let mut stmt = typed::<(), (OwnedValue, OwnedValue)>(&c, "SELECT 1, NULL")?;
-    let expected = (OwnedValue::Integer(1), OwnedValue::Null);
+    let expected = (OwnedValue::integer(1), OwnedValue::null());
     assert_eq!(stmt.query()?.next_row()?.as_ref(), Some(&expected));
     assert_eq!(stmt.query()?.first()?, Some(expected));
 
@@ -400,7 +421,7 @@ fn marker_with_index() -> Result<()> {
         stmt.query()?.next_row()?,
         Some(Swapped {
             name: "Alice",
-            custom: Custom(1)
+            custom: Custom { value: 1 }
         })
     );
     Ok(())
@@ -422,17 +443,19 @@ fn marker_in_module() -> Result<()> {
 
         #[derive(renamed::FromColumn)]
         #[sql(marker = PublicColumnMarker, crate = renamed)]
-        pub struct PublicColumn<'a>(pub &'a [u8]);
+        pub struct PublicColumn<'a> {
+            pub value: &'a [u8],
+        }
     }
 
     let c = setup()?;
     let mut stmt = typed::<(), types::PublicRow>(&c, "SELECT 'Alice', X'01'")?;
     let mut stmt = stmt.query()?;
     let row = stmt.next_row()?.expect("row");
-    assert_eq!((row.name, row.column.0), ("Alice", &[1][..]));
+    assert_eq!((row.name, row.column.value), ("Alice", &[1][..]));
 
     let mut stmt = typed::<(), types::PublicColumnMarker>(&c, "SELECT X'01'")?;
-    assert_eq!(stmt.query()?.next_row()?.expect("row").0, [1]);
+    assert_eq!(stmt.query()?.next_row()?.expect("row").value, [1]);
     Ok(())
 }
 
@@ -594,7 +617,7 @@ async fn pool() -> Result<()> {
         .read(|read| {
             let mut stmt = read.names.query()?;
             let row = stmt.next_row()?;
-            assert_eq!(row, Some(("Alice", Name("Alice"))));
+            assert_eq!(row, Some(("Alice", Name { value: "Alice" })));
             Ok::<_, Error>(row.map(|(name, _)| name.len()))
         })
         .await??;

@@ -271,15 +271,15 @@ where
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 impl<T> Bind for Box<T>
 where
-    T: ?Sized + BindValue,
+    T: ?Sized + Bind,
 {
-    const COUNT: usize = 1;
+    const COUNT: usize = T::COUNT;
 
     #[inline]
     fn bind<S>(&self, stmt: &mut S) -> Result<()>
     where
         S: ?Sized + Parameters,
     {
-        self.bind_value(stmt, Index::BIND)
+        self.as_ref().bind(stmt)
     }
 }

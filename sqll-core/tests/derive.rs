@@ -4,7 +4,9 @@ use sqll::{Connection, Result};
 use sqll_core::{Bind, BindValue, FromColumn, Row, TypedColumn, TypedRow};
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
-struct UserId(i64);
+struct UserId {
+    value: i64,
+}
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
 #[sql(text, rename_all = "lowercase")]
@@ -26,7 +28,9 @@ struct BorrowedUser<'stmt>(i64, &'stmt str);
 
 #[derive(Debug, PartialEq, FromColumn)]
 #[sql(marker = NameColumn)]
-struct Name<'stmt>(&'stmt str);
+struct Name<'stmt> {
+    value: &'stmt str,
+}
 
 #[derive(Bind)]
 struct Insert<'a> {
@@ -43,7 +47,9 @@ struct ById {
 
 // Both entry points can be used next to each other.
 #[derive(Debug, PartialEq, sqll::Row)]
-struct Count(i64);
+struct Count {
+    value: i64,
+}
 
 #[test]
 fn round_trip() -> Result<()> {
@@ -54,7 +60,7 @@ fn round_trip() -> Result<()> {
 
     for (id, kind, name) in [(1, Kind::Admin, "Alice"), (2, Kind::Guest, "Bob")] {
         insert.execute(Insert {
-            id: UserId(id),
+            id: UserId { value: id },
             kind,
             name,
         })?;
@@ -63,21 +69,26 @@ fn round_trip() -> Result<()> {
     let mut select = c.prepare("SELECT id, kind, name FROM users WHERE id = :id")?;
 
     let bob = User {
-        id: UserId(2),
+        id: UserId { value: 2 },
         kind: Kind::Guest,
         name: String::from("Bob"),
     };
 
-    assert_eq!(select.first::<User>(ById { id: UserId(2) })?, Some(bob));
+    assert_eq!(
+        select.first::<User>(ById {
+            id: UserId { value: 2 }
+        })?,
+        Some(bob)
+    );
 
     let mut select = c.prepare("SELECT id, name FROM users ORDER BY id")?;
     assert_eq!(select.next()?, Some(BorrowedUser(1, "Alice")));
 
     let mut select = c.prepare("SELECT name FROM users ORDER BY id")?;
-    assert_eq!(select.next()?, Some(Name("Alice")));
+    assert_eq!(select.next()?, Some(Name { value: "Alice" }));
 
     let mut count = c.prepare("SELECT COUNT(*) FROM users")?;
-    assert_eq!(count.next()?, Some(Count(2)));
+    assert_eq!(count.next()?, Some(Count { value: 2 }));
     Ok(())
 }
 

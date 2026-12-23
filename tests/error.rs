@@ -46,7 +46,9 @@ fn constraint_with_extended_codes() -> Result<()> {
 }
 
 #[derive(Debug)]
-struct Outer(Inner);
+struct Outer {
+    value: Inner,
+}
 
 impl fmt::Display for Outer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -56,7 +58,7 @@ impl fmt::Display for Outer {
 
 impl core::error::Error for Outer {
     fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
-        Some(&self.0)
+        Some(&self.value)
     }
 }
 
@@ -73,7 +75,7 @@ impl core::error::Error for Inner {}
 
 #[test]
 fn conversion_keeps_source() {
-    let e = Error::conversion(Outer(Inner));
+    let e = Error::conversion(Outer { value: Inner });
     assert_eq!(e.code(), Code::MISMATCH);
     assert_eq!(e.to_string(), "outer");
     assert!(e.get_ref().is_some_and(|e| e.is::<Outer>()));
@@ -105,7 +107,7 @@ impl<'stmt> sqll::FromColumn<'stmt> for Failing {
     where
         S: ?Sized + sqll::Columns,
     {
-        Err(Error::conversion(Outer(Inner)))
+        Err(Error::conversion(Outer { value: Inner }))
     }
 }
 
@@ -214,7 +216,7 @@ fn row_derive_names_field() -> Result<()> {
 
 #[test]
 fn context_is_kept_by_first_writer() {
-    let e = Error::conversion(Outer(Inner))
+    let e = Error::conversion(Outer { value: Inner })
         .with_field("inner")
         .with_field("outer");
     assert_eq!(e.to_string(), "field `inner`: outer");

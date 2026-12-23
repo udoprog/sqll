@@ -1,4 +1,6 @@
-use crate::{Column, Columns, Error, Null, Result, ValueType};
+use core::ffi::c_int;
+
+use crate::{Code, Column, Columns, Error, Null, Result, ValueType};
 
 use super::NotNull;
 
@@ -29,40 +31,38 @@ mod sealed {
 /// This type exists in contrast to [`ValueType`], which is a runtime value
 /// defining a particular value.
 ///
+/// This is sealed, the types which implement it are the ones in this module and
+/// [`Null`].
+///
 /// # Background
 ///
-/// In SQLite, columns inside of table rows are dynamically typed. Any column of
-/// any type can contain any value. If there is a difference between the type
-/// being requested through the API and the actual value, a process known as
-/// auto-conversion will be transparently performed. This can cause issues for
-/// API users, because any pointers which have been loaded through the API may
-/// become invalidated.
+/// In SQLite, any column can hold a value of any type. If the type being
+/// requested is not the type of the value then SQLite converts it, which can
+/// invalidate pointers that have already been loaded from the column.
 ///
-/// To work around this so that we can support references, we carefully provide
-/// an API to ensure that references loaded from SQLite remain valid. This type
-/// is a key component to that contract. We break loading up into two steps, one
-/// of them being checking which is done through [`check`] that warms up the
-/// statement by ensuring that any type conversion is performed ahead of time.
+/// Loading a column is therefore done in two steps. The first is [`check`], which
+/// is strict about the type of the value, and loads it so that its text encoding
+/// has been converted. Whichever type implements this trait is then passed to
+/// [`from_column`], which can borrow from the statement since nothing is
+/// converted anymore.
 ///
-/// After this, the type encodes all the necessary information to load the value
-/// *without* any type conversion being triggered, ensuring that it remains
-/// valid for the lifetime of the statement from which it was derived.
+/// Memory safety does not depend on this. An implementation of [`Columns`] has to
+/// check the type by itself when it gives out a reference.
 ///
 /// [`FromColumn`]: crate::FromColumn
 /// [`FromUnsizedColumn`]: crate::FromUnsizedColumn
 /// [`check`]: Self::check
-///
-/// # Safety
-///
-/// Implementors must ensure that the type check exercises the underlying
-/// statement in a manner which ensures that the values which will later be
-/// loaded are cached and won't change.
-pub unsafe trait Type
+/// [`from_column`]: crate::FromColumn::from_column
+pub trait Type
 where
     Self: self::sealed::Sealed + Sized,
 {
-    /// Perform checks and warm up for the given column ensuring that any
-    /// auto-conversion that needs to occur to load the field is done.
+    /// Check the type of a column, and load it if it is text or a blob.
+    ///
+    /// # Errors
+    ///
+    /// Errors with [`Code::MISMATCH`] if the column has another type, and with
+    /// [`Code::RANGE`] if it does not exist.
     fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
     where
         S: ?Sized + Columns;
@@ -79,7 +79,9 @@ where
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq)]
-/// struct MyValue<'stmt>(Value<'stmt>);
+/// struct MyValue<'stmt> {
+///     value: Value<'stmt>,
+/// }
 ///
 /// impl<'stmt> FromColumn<'stmt> for MyValue<'stmt> {
 ///     type Type = ty::Any;
@@ -89,7 +91,7 @@ where
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyValue(<_>::from_column(stmt, index)?))
+///         Ok(MyValue { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -102,10 +104,10 @@ where
 /// "#)?;
 ///
 /// let mut select = c.prepare("SELECT value FROM test")?;
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::text("Hello, world!"))));
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::integer(42))));
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::float(3.14))));
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::blob(&[0xDE, 0xAD, 0xBE, 0xEF]))));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::text("Hello, world!") }));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::integer(42) }));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::float(3.14) }));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::blob(&[0xDE, 0xAD, 0xBE, 0xEF]) }));
 /// assert_eq!(select.next::<MyValue<'_>>()?, None);
 /// # Ok::<_, sqll::Error>(())
 /// ```
@@ -137,7 +139,9 @@ pub(crate) enum AnyKind {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq)]
-/// struct MyValue<'stmt>(Value<'stmt>);
+/// struct MyValue<'stmt> {
+///     value: Value<'stmt>,
+/// }
 ///
 /// impl<'stmt> FromColumn<'stmt> for MyValue<'stmt> {
 ///     type Type = ty::Any;
@@ -147,7 +151,7 @@ pub(crate) enum AnyKind {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyValue(<_>::from_column(stmt, index)?))
+///         Ok(MyValue { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -160,14 +164,14 @@ pub(crate) enum AnyKind {
 /// "#)?;
 ///
 /// let mut select = c.prepare("SELECT value FROM test")?;
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::text("Hello, world!"))));
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::integer(42))));
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::float(3.14))));
-/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue(Value::blob(&[0xDE, 0xAD, 0xBE, 0xEF]))));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::text("Hello, world!") }));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::integer(42) }));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::float(3.14) }));
+/// assert_eq!(select.next::<MyValue<'_>>()?, Some(MyValue { value: Value::blob(&[0xDE, 0xAD, 0xBE, 0xEF]) }));
 /// assert_eq!(select.next::<MyValue<'_>>()?, None);
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl Type for Any {
+impl Type for Any {
     #[inline]
     fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
     where
@@ -179,6 +183,8 @@ unsafe impl Type for Any {
             ValueType::FLOAT => AnyKind::Float(Float::check(stmt, column)?),
             ValueType::INTEGER => AnyKind::Integer(Integer::check(stmt, column)?),
             ty => {
+                column_exists(stmt, column)?;
+
                 return Err(Error::mismatch(format_args!(
                     "dynamic value has unsupported column type {ty}"
                 ))
@@ -200,7 +206,9 @@ unsafe impl Type for Any {
 /// ```
 /// use sqll::{Connection, FromColumn, Result, Columns, Null};
 ///
-/// struct MyNull(Null);
+/// struct MyNull {
+///     value: Null,
+/// }
 ///
 /// impl FromColumn<'_> for MyNull {
 ///     type Type = Null;
@@ -210,7 +218,7 @@ unsafe impl Type for Any {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyNull(Null))
+///         Ok(MyNull { value: Null })
 ///     }
 /// }
 ///
@@ -224,16 +232,17 @@ unsafe impl Type for Any {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert!(matches!(stmt.next::<MyNull>()?, Some(MyNull(..))));
+/// assert!(matches!(stmt.next::<MyNull>()?, Some(MyNull { .. })));
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl Type for Null {
+impl Type for Null {
     #[inline]
     fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
     where
         S: ?Sized + Columns,
     {
         type_check(stmt, column, ValueType::NULL)?;
+        column_exists(stmt, column)?;
         Ok(Self)
     }
 }
@@ -257,7 +266,9 @@ unsafe impl Type for Null {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyInteger(i64);
+/// struct MyInteger {
+///     value: i64,
+/// }
 ///
 /// impl FromColumn<'_> for MyInteger {
 ///     type Type = ty::Integer;
@@ -267,7 +278,7 @@ unsafe impl Type for Null {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyInteger(i64::from_column(stmt, index)?))
+///         Ok(MyInteger { value: i64::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -281,7 +292,7 @@ unsafe impl Type for Null {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyInteger>()?, Some(MyInteger(42)));
+/// assert_eq!(stmt.next::<MyInteger>()?, Some(MyInteger { value: 42 }));
 /// # Ok::<_, sqll::Error>(())
 /// ```
 pub struct Integer {
@@ -297,7 +308,9 @@ pub struct Integer {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyInteger(i64);
+/// struct MyInteger {
+///     value: i64,
+/// }
 ///
 /// impl FromColumn<'_> for MyInteger {
 ///     type Type = ty::Integer;
@@ -307,7 +320,7 @@ pub struct Integer {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyInteger(i64::from_column(stmt, index)?))
+///         Ok(MyInteger { value: i64::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -321,10 +334,10 @@ pub struct Integer {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyInteger>()?, Some(MyInteger(42)));
+/// assert_eq!(stmt.next::<MyInteger>()?, Some(MyInteger { value: 42 }));
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl Type for Integer {
+impl Type for Integer {
     #[inline]
     fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
     where
@@ -353,7 +366,9 @@ unsafe impl Type for Integer {
 /// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
-/// struct MyFloat(f64);
+/// struct MyFloat {
+///     value: f64,
+/// }
 ///
 /// impl FromColumn<'_> for MyFloat {
 ///     type Type = ty::Float;
@@ -363,7 +378,7 @@ unsafe impl Type for Integer {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyFloat(f64::from_column(stmt, index)?))
+///         Ok(MyFloat { value: f64::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -377,7 +392,7 @@ unsafe impl Type for Integer {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert!(matches!(stmt.next::<MyFloat>()?, Some(MyFloat(4.4..4.5))));
+/// assert!(matches!(stmt.next::<MyFloat>()?, Some(MyFloat { value: 4.4..4.5 })));
 /// # Ok::<_, sqll::Error>(())
 /// ```
 pub struct Float {
@@ -392,7 +407,9 @@ pub struct Float {
 /// use sqll::{Connection, FromColumn, Result, Columns};
 /// use sqll::ty;
 ///
-/// struct MyFloat(f64);
+/// struct MyFloat {
+///     value: f64,
+/// }
 ///
 /// impl FromColumn<'_> for MyFloat {
 ///     type Type = ty::Float;
@@ -402,7 +419,7 @@ pub struct Float {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyFloat(f64::from_column(stmt, index)?))
+///         Ok(MyFloat { value: f64::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -416,10 +433,10 @@ pub struct Float {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert!(matches!(stmt.next::<MyFloat>()?, Some(MyFloat(4.4..4.5))));
+/// assert!(matches!(stmt.next::<MyFloat>()?, Some(MyFloat { value: 4.4..4.5 })));
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl Type for Float {
+impl Type for Float {
     #[inline]
     fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
     where
@@ -446,7 +463,9 @@ unsafe impl Type for Float {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyString<'stmt>(&'stmt str);
+/// struct MyString<'stmt> {
+///     value: &'stmt str,
+/// }
 ///
 /// impl<'stmt> FromColumn<'stmt> for MyString<'stmt> {
 ///     type Type = ty::Text;
@@ -456,7 +475,7 @@ unsafe impl Type for Float {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyString(<_>::from_column(stmt, index)?))
+///         Ok(MyString { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -470,7 +489,7 @@ unsafe impl Type for Float {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyString>()?, Some(MyString("Hello, world!")));
+/// assert_eq!(stmt.next::<MyString>()?, Some(MyString { value: "Hello, world!" }));
 /// # Ok::<_, sqll::Error>(())
 /// ```
 pub struct Text {
@@ -510,7 +529,9 @@ impl Text {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyString<'stmt>(&'stmt str);
+/// struct MyString<'stmt> {
+///     value: &'stmt str,
+/// }
 ///
 /// impl<'stmt> FromColumn<'stmt> for MyString<'stmt> {
 ///     type Type = ty::Text;
@@ -520,7 +541,7 @@ impl Text {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyString(<_>::from_column(stmt, index)?))
+///         Ok(MyString { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -534,10 +555,10 @@ impl Text {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyString>()?, Some(MyString("Hello, world!")));
+/// assert_eq!(stmt.next::<MyString>()?, Some(MyString { value: "Hello, world!" }));
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl Type for Text {
+impl Type for Text {
     #[inline]
     fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
     where
@@ -567,7 +588,9 @@ unsafe impl Type for Text {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyBytes<'stmt>(&'stmt [u8]);
+/// struct MyBytes<'stmt> {
+///     value: &'stmt [u8],
+/// }
 ///
 /// impl<'stmt> FromColumn<'stmt> for MyBytes<'stmt> {
 ///     type Type = ty::Blob;
@@ -577,7 +600,7 @@ unsafe impl Type for Text {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyBytes(<_>::from_column(stmt, index)?))
+///         Ok(MyBytes { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -591,7 +614,7 @@ unsafe impl Type for Text {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyBytes>()?, Some(MyBytes(&[0x2A, 0x2B, 0x2C])));
+/// assert_eq!(stmt.next::<MyBytes>()?, Some(MyBytes { value: &[0x2A, 0x2B, 0x2C] }));
 /// # Ok::<_, sqll::Error>(())
 /// ```
 pub struct Blob {
@@ -631,7 +654,9 @@ impl Blob {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyBytes<'stmt>(&'stmt [u8]);
+/// struct MyBytes<'stmt> {
+///     value: &'stmt [u8],
+/// }
 ///
 /// impl<'stmt> FromColumn<'stmt> for MyBytes<'stmt> {
 ///     type Type = ty::Blob;
@@ -641,7 +666,7 @@ impl Blob {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyBytes(<_>::from_column(stmt, index)?))
+///         Ok(MyBytes { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -655,10 +680,10 @@ impl Blob {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyBytes>()?, Some(MyBytes(&[0x2A, 0x2B, 0x2C])));
+/// assert_eq!(stmt.next::<MyBytes>()?, Some(MyBytes { value: &[0x2A, 0x2B, 0x2C] }));
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl Type for Blob {
+impl Type for Blob {
     #[inline]
     fn check<S>(stmt: &mut S, column: Column) -> Result<Self>
     where
@@ -703,7 +728,9 @@ unsafe impl Type for Blob {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyOptional(Option<u32>);
+/// struct MyOptional {
+///     value: Option<u32>,
+/// }
 ///
 /// impl FromColumn<'_> for MyOptional {
 ///     type Type = ty::Nullable<ty::Integer>;
@@ -713,7 +740,7 @@ unsafe impl Type for Blob {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyOptional(<_>::from_column(stmt, index)?))
+///         Ok(MyOptional { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -727,8 +754,8 @@ unsafe impl Type for Blob {
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional(Some(42))));
-/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional(None)));
+/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional { value: Some(42) }));
+/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional { value: None }));
 /// assert_eq!(stmt.next::<MyOptional>()?, None);
 /// # Ok::<_, sqll::Error>(())
 /// ```
@@ -748,7 +775,9 @@ where
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct MyOptional(Option<u32>);
+/// struct MyOptional {
+///     value: Option<u32>,
+/// }
 ///
 /// impl FromColumn<'_> for MyOptional {
 ///     type Type = ty::Nullable<ty::Integer>;
@@ -758,7 +787,7 @@ where
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyOptional(<_>::from_column(stmt, index)?))
+///         Ok(MyOptional { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -772,12 +801,12 @@ where
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional(Some(42))));
-/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional(None)));
+/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional { value: Some(42) }));
+/// assert_eq!(stmt.next::<MyOptional>()?, Some(MyOptional { value: None }));
 /// assert_eq!(stmt.next::<MyOptional>()?, None);
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl<T> Type for Nullable<T>
+impl<T> Type for Nullable<T>
 where
     T: NotNull,
 {
@@ -787,6 +816,7 @@ where
         S: ?Sized + Columns,
     {
         if stmt.column_type(column) == ValueType::NULL {
+            column_exists(stmt, column)?;
             return Ok(Nullable { inner: None });
         }
 
@@ -820,21 +850,38 @@ fn type_mismatch<S>(stmt: &S, column: Column, expected: ValueType, actual: Value
 where
     S: ?Sized + Columns,
 {
+    if let Err(error) = column_exists(stmt, column) {
+        return error;
+    }
+
     Error::mismatch(format_args!("expected {expected} but found {actual}"))
         .with_column(stmt, column)
 }
 
-/// Check and read a single column, attaching the column to any error raised by
-/// the [`FromColumn`] implementation.
-///
-/// [`FromColumn`]: crate::FromColumn
+/// Check that a column whose type is `NULL` exists, since that is also the type
+/// of one which does not.
 #[inline]
-pub fn read_column<'stmt, S, T>(stmt: &'stmt mut S, column: Column) -> Result<T>
+fn column_exists<S>(stmt: &S, column: Column) -> Result<()>
 where
     S: ?Sized + Columns,
-    T: crate::FromColumn<'stmt>,
 {
-    let index = T::Type::check(stmt, column)?;
-    let stmt: &'stmt S = stmt;
-    T::from_column(stmt, index).map_err(|e| e.with_column(stmt, column))
+    let count = stmt.column_count();
+
+    if (0..count).contains(&column.raw()) {
+        return Ok(());
+    }
+
+    Err(column_missing(stmt, column, count))
+}
+
+#[cold]
+fn column_missing<S>(stmt: &S, column: Column, count: c_int) -> Error
+where
+    S: ?Sized + Columns,
+{
+    Error::new(
+        Code::RANGE,
+        format_args!("no such column, the number of columns is {count}"),
+    )
+    .with_column(stmt, column)
 }

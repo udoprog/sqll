@@ -5,15 +5,9 @@ error: expected a path which is not in quotes, such as `crate = ::sqll`
   |               ^^^^^^^^
 
 error: expected a path which is not in quotes, such as `crate = ::sqll`
- --> tests/ui/crate_string.rs:8:15
-  |
-8 | #[sql(crate = "::sqll")]
-  |               ^^^^^^^^
-
-error: expected a path which is not in quotes, such as `crate = ::sqll`
-  --> tests/ui/crate_string.rs:12:15
+  --> tests/ui/crate_string.rs:10:15
    |
-12 | #[sql(crate = "::sqll")]
+10 | #[sql(crate = "::sqll")]
    |               ^^^^^^^^
 
 error: expected a path which is not in quotes, such as `crate = ::sqll`
@@ -23,7 +17,13 @@ error: expected a path which is not in quotes, such as `crate = ::sqll`
    |               ^^^^^^^^
 
 error: expected a path which is not in quotes, such as `crate = ::sqll`
-  --> tests/ui/crate_string.rs:20:15
+  --> tests/ui/crate_string.rs:22:15
    |
-20 | #[sql(crate = "::sqll")]
+22 | #[sql(crate = "::sqll")]
+   |               ^^^^^^^^
+
+error: expected a path which is not in quotes, such as `crate = ::sqll`
+  --> tests/ui/crate_string.rs:28:15
+   |
+28 | #[sql(crate = "::sqll")]
    |               ^^^^^^^^

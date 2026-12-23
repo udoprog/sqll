@@ -25,7 +25,9 @@ pub trait BindValue {
     ///
     /// let c = Connection::open_in_memory()?;
     ///
-    /// struct Id([u8; 8]);
+    /// struct Id {
+    ///     value: [u8; 8],
+    /// }
     ///
     /// impl BindValue for Id {
     ///     #[inline]
@@ -33,7 +35,7 @@ pub trait BindValue {
     ///     where
     ///         S: ?Sized + Parameters,
     ///     {
-    ///         self.0.bind_value(stmt, index)
+    ///         self.value.bind_value(stmt, index)
     ///     }
     /// }
     ///
@@ -55,7 +57,7 @@ pub trait BindValue {
     ///
     /// let mut stmt = c.prepare("INSERT INTO ids (id) VALUES (?)")?;
     ///
-    /// stmt.execute(Id(*b"abcdabcd"))?;
+    /// stmt.execute(Id { value: *b"abcdabcd" })?;
     /// # Ok::<_, sqll::Error>(())
     /// ```
     fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
@@ -63,10 +65,26 @@ pub trait BindValue {
         S: ?Sized + Parameters;
 }
 
+/// [`BindValue`] implementation for a reference, which binds what it refers to.
 impl<T> BindValue for &T
 where
     T: ?Sized + BindValue,
 {
+    #[inline]
+    fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
+    where
+        S: ?Sized + Parameters,
+    {
+        (**self).bind_value(stmt, index)
+    }
+}
+
+/// [`BindValue`] implementation for a reference, which binds what it refers to.
+impl<T> BindValue for &mut T
+where
+    T: ?Sized + BindValue,
+{
+    #[inline]
     fn bind_value<S>(&self, stmt: &mut S, index: Index) -> Result<()>
     where
         S: ?Sized + Parameters,
@@ -632,7 +650,7 @@ impl BindValue for i64 {
     }
 }
 
-/// [`BindValue`] implementation for [`i64`].
+/// [`Bind`] implementation for [`i64`].
 ///
 /// This corresponds exactly with the internal SQLite [`INTEGER`][value-type] or
 /// [`Integer`][type] types.
@@ -1268,7 +1286,7 @@ where
     }
 }
 
-/// [`BindValue`] implementation for [`Option`].
+/// [`Bind`] implementation for [`Option`].
 ///
 /// If the option is `None`, binds a [`Null`] value. If it is `Some(..)` binds a
 /// value of the expected type.

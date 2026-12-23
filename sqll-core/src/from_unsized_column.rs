@@ -1,23 +1,17 @@
 use crate::ty::{self, Type};
 use crate::{Columns, Error, Result, Text};
 
-/// A type suitable for borrow directly out of a prepared statement.
+/// A type which can be borrowed directly out of a prepared statement.
 ///
 /// Use with [`Statement::unsized_column`](https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.unsized_column).
 ///
-/// # Safe implementation
+/// Reading a column is separated into checking its type and loading it, which is
+/// what allows references to be loaded directly from the database. See [`Type`]
+/// for more information.
 ///
-/// Note that column loading is separated into two stages: checking and loading.
+/// A reference to a type which implements this implements [`FromColumn`].
 ///
-/// During checking, we do all the necessary work to ensure that the underlying
-/// statement doesn't change when loading which could invalidate any references
-/// we take into it. This typically happens during something called
-/// auto-conversion which happens for example when the stored data is UTF-16 but
-/// we ask for a string which we expect to be UTF-8.
-///
-/// We provide a safe API for this by ensuring that the underlying type is
-/// idempotently converted and strictly type-checked. As in we only permit
-/// string to string conversions, but deny integer to string conversions.
+/// [`FromColumn`]: crate::FromColumn
 pub trait FromUnsizedColumn {
     /// The type of a column.
     ///
@@ -53,7 +47,9 @@ pub trait FromUnsizedColumn {
     ///
     /// #[derive(Debug, PartialEq, Eq)]
     /// #[repr(transparent)]
-    /// struct Id([u8]);
+    /// struct Id {
+    ///     value: [u8],
+    /// }
     ///
     /// impl Id {
     ///     fn new(data: &[u8]) -> &Self {

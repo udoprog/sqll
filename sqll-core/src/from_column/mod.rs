@@ -9,20 +9,15 @@ use crate::{Columns, Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Resul
 /// This trait can be used directly through [`Statement::column`](https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.column), to read multiple
 /// columns simultaneously see [`Row`].
 ///
-///
 /// [`Row`]: crate::Row
 ///
 /// To use a hand-written implementation in a `TypedStatement`, wrap it in a
 /// struct with the [`FromColumn` derive](derive@crate::FromColumn), see
 /// [`TypedColumn`](crate::TypedColumn).
 ///
-/// # Safe implementation
-///
-/// Note that column loading is separated into two stages: checking and loading.
-/// By separating reading a column into two stages in the underlying row API we
-/// can hopefully load references directly from the database.
-///
-/// The [`Type`] trait is responsible for checking, see it for more information.
+/// Reading a column is separated into checking its type and loading it, which is
+/// what allows references to be loaded directly from the database. See [`Type`]
+/// for more information.
 ///
 /// # Examples
 ///
@@ -85,7 +80,9 @@ use crate::{Columns, Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Resul
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq, Eq)]
-/// struct Port(u16);
+/// struct Port {
+///     value: u16,
+/// }
 ///
 /// impl FromColumn<'_> for Port {
 ///     type Type = ty::Integer;
@@ -98,13 +95,15 @@ use crate::{Columns, Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Resul
 ///         let value = i64::from_column(stmt, index)?;
 ///
 ///         match u16::try_from(value) {
-///             Ok(port) if port != 0 => Ok(Port(port)),
+///             Ok(port) if port != 0 => Ok(Port { value: port }),
 ///             _ => Err(Error::mismatch(format_args!("{value} is not a port"))),
 ///         }
 ///     }
 /// }
 ///
-/// struct Address(Ipv4Addr);
+/// struct Address {
+///     value: Ipv4Addr,
+/// }
 ///
 /// impl FromColumn<'_> for Address {
 ///     type Type = ty::Text;
@@ -116,7 +115,7 @@ use crate::{Columns, Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Resul
 ///     {
 ///         let text = <&str>::from_column(stmt, index)?;
 ///         let address = text.parse().map_err(Error::conversion)?;
-///         Ok(Address(address))
+///         Ok(Address { value: address })
 ///     }
 /// }
 ///
@@ -131,8 +130,8 @@ use crate::{Columns, Error, FixedBlob, FixedText, FromUnsizedColumn, Null, Resul
 /// let mut stmt = c.prepare("SELECT port, address FROM test")?;
 ///
 /// assert!(stmt.step()?.is_row());
-/// assert_eq!(stmt.column::<Port>(0)?, Port(8080));
-/// assert_eq!(stmt.column::<Address>(1)?.0, Ipv4Addr::LOCALHOST);
+/// assert_eq!(stmt.column::<Port>(0)?, Port { value: 8080 });
+/// assert_eq!(stmt.column::<Address>(1)?.value, Ipv4Addr::LOCALHOST);
 ///
 /// assert!(stmt.step()?.is_row());
 /// let e = stmt.column::<Port>(0).unwrap_err();
@@ -184,7 +183,9 @@ where
     /// let c = Connection::open_in_memory()?;
     ///
     /// #[derive(Debug, PartialEq, Eq)]
-    /// struct Id(Vec<u8>);
+    /// struct Id {
+    ///     value: Vec<u8>,
+    /// }
     ///
     /// impl FromColumn<'_> for Id {
     ///     type Type = ty::Blob;
@@ -194,7 +195,7 @@ where
     ///     where
     ///         S: ?Sized + Columns,
     ///     {
-    ///         Ok(Id(<_>::from_column(stmt, index)?))
+    ///         Ok(Id { value: <_>::from_column(stmt, index)? })
     ///     }
     /// }
     ///
@@ -207,7 +208,7 @@ where
     /// let mut select = c.prepare("SELECT id FROM ids")?;
     /// assert!(select.step()?.is_row());
     ///
-    /// assert_eq!(select.column::<Id>(0)?, Id(vec![0xab, 0xcd, 0xab, 0xcd]));
+    /// assert_eq!(select.column::<Id>(0)?, Id { value: vec![0xab, 0xcd, 0xab, 0xcd] });
     /// # Ok::<_, sqll::Error>(())
     /// ```
     fn from_column<S>(stmt: &'stmt S, index: Self::Type) -> Result<Self>
@@ -703,63 +704,14 @@ cfg_select! {
     }
 }
 
-/// [`FromColumn`] implementation which returns a borrowed [`Text`].
+/// [`FromColumn`] implementation which borrows from the statement.
+///
+/// This is implemented for every type which implements [`FromUnsizedColumn`],
+/// such as [`str`], [`Text`] and `[u8]`.
 ///
 /// # Examples
 ///
-/// ```
-/// use sqll::{Connection, Text};
-///
-/// let c = Connection::open_in_memory()?;
-///
-/// c.execute(r#"
-///     CREATE TABLE users (name TEXT);
-///
-///     INSERT INTO users (name) VALUES ('Alice'), ('Bob');
-/// "#)?;
-///
-/// let mut stmt = c.prepare("SELECT name FROM users")?;
-///
-/// assert_eq!(stmt.next::<&Text>()?, Some(Text::new(b"Alice")));
-/// assert_eq!(stmt.next::<&Text>()?, Some(Text::new(b"Bob")));
-/// assert_eq!(stmt.next::<&Text>()?, None);
-/// # Ok::<_, sqll::Error>(())
-/// ```
-///
-/// Automatic conversion being denied:
-///
-/// ```
-/// use sqll::{Connection, Code, Text};
-///
-/// let c = Connection::open_in_memory()?;
-///
-/// c.execute(r#"
-///     CREATE TABLE users (id INTEGER);
-///
-///     INSERT INTO users (id) VALUES (1), (2);
-/// "#)?;
-///
-/// let mut stmt = c.prepare("SELECT id FROM users")?;
-///
-/// let e = stmt.next::<&Text>().unwrap_err();
-/// assert_eq!(e.code(), Code::MISMATCH);
-/// # Ok::<_, sqll::Error>(())
-/// ```
-impl<'stmt> FromColumn<'stmt> for &'stmt Text {
-    type Type = ty::Text;
-
-    #[inline]
-    fn from_column<S>(stmt: &'stmt S, index: ty::Text) -> Result<Self>
-    where
-        S: ?Sized + Columns,
-    {
-        <_>::from_unsized_column(stmt, index)
-    }
-}
-
-/// [`FromColumn`] implementation which returns a borrowed [`str`].
-///
-/// # Examples
+/// Borrowing a [`str`]:
 ///
 /// ```
 /// use sqll::Connection;
@@ -780,40 +732,28 @@ impl<'stmt> FromColumn<'stmt> for &'stmt Text {
 /// # Ok::<_, sqll::Error>(())
 /// ```
 ///
-/// Automatic conversion being denied:
+/// Borrowing a [`Text`], which does not have to be valid UTF-8:
 ///
 /// ```
-/// use sqll::{Connection, Code};
+/// use sqll::{Connection, Text};
 ///
 /// let c = Connection::open_in_memory()?;
 ///
 /// c.execute(r#"
-///     CREATE TABLE users (id INTEGER);
+///     CREATE TABLE users (name TEXT);
 ///
-///     INSERT INTO users (id) VALUES (1), (2);
+///     INSERT INTO users (name) VALUES ('Alice'), ('Bob');
 /// "#)?;
 ///
-/// let mut stmt = c.prepare("SELECT id FROM users")?;
+/// let mut stmt = c.prepare("SELECT name FROM users")?;
 ///
-/// let e = stmt.next::<&str>().unwrap_err();
-/// assert_eq!(e.code(), Code::MISMATCH);
+/// assert_eq!(stmt.next::<&Text>()?, Some(Text::new(b"Alice")));
+/// assert_eq!(stmt.next::<&Text>()?, Some(Text::new(b"Bob")));
+/// assert_eq!(stmt.next::<&Text>()?, None);
 /// # Ok::<_, sqll::Error>(())
 /// ```
-impl<'stmt> FromColumn<'stmt> for &'stmt str {
-    type Type = ty::Text;
-
-    #[inline]
-    fn from_column<S>(stmt: &'stmt S, index: ty::Text) -> Result<Self>
-    where
-        S: ?Sized + Columns,
-    {
-        <_>::from_unsized_column(stmt, index)
-    }
-}
-
-/// [`FromColumn`] implementation which returns a borrowed `[u8]`.
 ///
-/// # Examples
+/// Borrowing a blob:
 ///
 /// ```
 /// use sqll::Connection;
@@ -837,7 +777,7 @@ impl<'stmt> FromColumn<'stmt> for &'stmt str {
 /// Automatic conversion being denied:
 ///
 /// ```
-/// use sqll::{Connection, Code};
+/// use sqll::{Connection, Code, Text};
 ///
 /// let c = Connection::open_in_memory()?;
 ///
@@ -849,21 +789,22 @@ impl<'stmt> FromColumn<'stmt> for &'stmt str {
 ///
 /// let mut stmt = c.prepare("SELECT id FROM users")?;
 ///
-/// while stmt.step()?.is_row() {
-///     let e = stmt.column::<&[u8]>(0).unwrap_err();
-///     assert_eq!(e.code(), Code::MISMATCH);
-/// }
+/// let e = stmt.next::<&Text>().unwrap_err();
+/// assert_eq!(e.code(), Code::MISMATCH);
 /// # Ok::<_, sqll::Error>(())
 /// ```
-impl<'stmt> FromColumn<'stmt> for &'stmt [u8] {
-    type Type = ty::Blob;
+impl<'stmt, T> FromColumn<'stmt> for &'stmt T
+where
+    T: ?Sized + FromUnsizedColumn,
+{
+    type Type = T::Type;
 
     #[inline]
-    fn from_column<S>(stmt: &'stmt S, index: ty::Blob) -> Result<Self>
+    fn from_column<S>(stmt: &'stmt S, index: Self::Type) -> Result<Self>
     where
         S: ?Sized + Columns,
     {
-        <_>::from_unsized_column(stmt, index)
+        T::from_unsized_column(stmt, index)
     }
 }
 
@@ -979,7 +920,7 @@ impl<const N: usize> FromColumn<'_> for FixedBlob<N> {
     }
 }
 
-/// [`FromColumn`] implementation for [`FixedBlob`] which reads at most `N`
+/// [`FromColumn`] implementation for [`FixedText`] which reads at most `N`
 /// bytes.
 ///
 /// If the column contains more than `N` bytes, a [`Code::MISMATCH`](crate::Code::MISMATCH) error is

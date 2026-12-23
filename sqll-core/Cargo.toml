@@ -19,7 +19,7 @@ alloc = []
 derive = ["dep:sqll-core-macros"]
 
 [dependencies]
-sqll-core-macros = { version = "0.1.0", path = "../sqll-core-macros", optional = true }
+sqll-core-macros = { version = "=0.1.0", path = "../sqll-core-macros", optional = true }
 
 [dev-dependencies]
 sqll = { path = ".." }

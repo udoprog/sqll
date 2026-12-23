@@ -9,14 +9,14 @@ Stable traits for converting types to and from [SQLite] values.
 
 This is what a library depends on to make its types usable with the [`sqll`
 crate]. The version of `sqll` follows the SQLite library it is built against,
-while this crate has no dependency on SQLite and only changes when the traits
-do.
+while this crate has no dependency on SQLite and stays compatible.
 
 * **Derive or implement** `Bind`, `BindValue`, `FromColumn` and `Row`.
 * **No C library.** Nothing here builds or links SQLite.
 * **Works without `std`,** and without an allocator.
 
 Applications should use `sqll` directly. It exports everything in this crate.
+Version 0.17 or later is needed for that.
 
 <br>
 
@@ -26,7 +26,9 @@ Applications should use `sqll` directly. It exports everything in this crate.
 use sqll_core::{BindValue, FromColumn, Row};
 
 #[derive(Debug, PartialEq, FromColumn, BindValue)]
-pub struct UserId(i64);
+pub struct UserId {
+    value: i64,
+}
 
 #[derive(Debug, PartialEq, Row)]
 pub struct User {
@@ -48,11 +50,12 @@ c.execute(r#"
 "#)?;
 
 let mut stmt = c.prepare("SELECT id, name FROM users WHERE id = ?")?;
-let user = stmt.first::<User>(UserId(2))?;
-assert_eq!(user, Some(User { id: UserId(2), name: String::from("Bob") }));
+let user = stmt.first::<User>(UserId { value: 2 })?;
+assert_eq!(user, Some(User { id: UserId { value: 2 }, name: String::from("Bob") }));
 ```
 
-The attributes of the derives are documented in [`sqll`][derives].
+Each derive lists the attributes it supports, and [`sqll`][derives] has examples
+of all of them.
 
 <br>
 
@@ -63,6 +66,41 @@ The attributes of the derives are documented in [`sqll`][derives].
   errors a message. Enabled by default.
 * `derive` - Enables the derives. Enabled by default.
 
+A library which supports `no_std` has to use `default-features = false`.
+
+<br>
+
+## Compatibility
+
+This crate follows [semantic versioning]. A library which uses it has it as a
+public dependency, so going to a new major version is a breaking change for
+the library too.
+
+These can happen in a minor version:
+
+* New constants in [`Code`], when SQLite adds one.
+* New kinds of [`Value`] and [`OwnedValue`], so expect that no method matches.
+* New methods in [`Bind`], [`BindValue`], [`FromColumn`], [`Row`],
+  [`Parameters`] and [`Columns`], which always have a default implementation.
+  The last two can always be used as trait objects.
+* New types which implement the traits.
+* A newer version of Rust being needed.
+
+These are not covered at all, so don't depend on them:
+
+* Items which are hidden from the documentation.
+* The text of errors, and what `Debug` prints.
+
+[`Code`]: https://docs.rs/sqll-core/latest/sqll_core/struct.Code.html
+[`Columns`]: https://docs.rs/sqll-core/latest/sqll_core/trait.Columns.html
+[`Parameters`]: https://docs.rs/sqll-core/latest/sqll_core/trait.Parameters.html
+[`Value`]: https://docs.rs/sqll-core/latest/sqll_core/struct.Value.html
+[semantic versioning]: https://semver.org
+[`Bind`]: https://docs.rs/sqll-core/latest/sqll_core/trait.Bind.html
+[`BindValue`]: https://docs.rs/sqll-core/latest/sqll_core/trait.BindValue.html
+[`FromColumn`]: https://docs.rs/sqll-core/latest/sqll_core/trait.FromColumn.html
+[`Row`]: https://docs.rs/sqll-core/latest/sqll_core/trait.Row.html
+[`OwnedValue`]: https://docs.rs/sqll-core/latest/sqll_core/struct.OwnedValue.html
 [SQLite]: https://www.sqlite.org
 [`sqll` crate]: https://docs.rs/sqll
 [derives]: https://docs.rs/sqll/latest/sqll/derive.Row.html

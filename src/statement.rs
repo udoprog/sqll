@@ -1796,6 +1796,11 @@ impl Parameters for Statement {
 
 impl ColumnsTrait for Statement {
     #[inline]
+    fn column_count(&self) -> c_int {
+        Statement::column_count(self)
+    }
+
+    #[inline]
     fn column_type(&self, column: Column) -> ValueType {
         Statement::column_type(self, column)
     }

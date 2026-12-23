@@ -14,7 +14,9 @@ mod nested {
 mod current {
     #[derive(Debug, PartialEq, crate::FromColumn, crate::BindValue)]
     #[sql(crate)]
-    pub struct Id(pub i64);
+    pub struct Id {
+        pub value: i64,
+    }
 
     #[derive(Debug, PartialEq, crate::FromColumn, crate::BindValue)]
     #[sql(crate, integer)]
@@ -46,11 +48,15 @@ mod current {
 mod path {
     #[derive(Debug, PartialEq, sqll_core::FromColumn, sqll_core::BindValue)]
     #[sql(crate = crate::nested::exported)]
-    pub struct Id(pub i64);
+    pub struct Id {
+        pub value: i64,
+    }
 
     #[derive(sqll_core::Bind)]
     #[sql(crate = super::nested::exported)]
-    pub struct Params(pub Id);
+    pub struct Params {
+        pub value: Id,
+    }
 
     #[derive(Debug, PartialEq, sqll_core::Row)]
     #[sql(crate = ::sqll_core)]
@@ -67,11 +73,11 @@ fn current_crate() -> Result<()> {
     let mut stmt = c.prepare("SELECT :id, :kind, 'text'")?;
 
     stmt.bind(Params {
-        id: Id(4),
+        id: Id { value: 4 },
         kind: Kind::B,
     })?;
 
-    assert_eq!(stmt.next()?, Some(Pair(Id(4), Kind::B, "text")));
+    assert_eq!(stmt.next()?, Some(Pair(Id { value: 4 }, Kind::B, "text")));
     Ok(())
 }
 
@@ -82,8 +88,11 @@ fn current_crate_statements() -> anyhow::Result<()> {
 
     let mut c = Connection::open_in_memory()?;
     let mut read = Read::build(&mut c)?;
-    let mut stmt = read.pair.bind((Id(1), Kind::A))?;
-    assert_eq!(stmt.next_row()?, Some(Pair(Id(1), Kind::A, "text")));
+    let mut stmt = read.pair.bind((Id { value: 1 }, Kind::A))?;
+    assert_eq!(
+        stmt.next_row()?,
+        Some(Pair(Id { value: 1 }, Kind::A, "text"))
+    );
     Ok(())
 }
 
@@ -93,6 +102,13 @@ fn path() -> Result<()> {
 
     let c = Connection::open_in_memory()?;
     let mut stmt = c.prepare("SELECT ?")?;
-    assert_eq!(stmt.first(Params(Id(7)))?, Some(Single { id: Id(7) }));
+    assert_eq!(
+        stmt.first(Params {
+            value: Id { value: 7 }
+        })?,
+        Some(Single {
+            id: Id { value: 7 }
+        })
+    );
     Ok(())
 }

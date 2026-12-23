@@ -17,7 +17,9 @@ use crate::{PoolError, SendStatement};
 ///
 /// The inherent `check` takes precedence over the one in [`AnyField`], so only
 /// a `TypedStatement` has additional bounds.
-pub struct Field<T>(PhantomData<T>);
+pub struct Field<T> {
+    _marker: PhantomData<T>,
+}
 
 #[cfg(feature = "typed")]
 impl<I, O> Field<TypedStatement<I, O>> {

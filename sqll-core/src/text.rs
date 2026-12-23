@@ -15,7 +15,7 @@ use core::str::Utf8Error;
 /// it stores is well-formed. To put it in other terms, garbage in is garbage
 /// out. For a more detailed overview see the [Invalid UTF Policy].
 ///
-/// Since we want a thing wrapper on top of SQLite, that leaves us with having
+/// Since we want a thin wrapper on top of SQLite, that leaves us with having
 /// to treat all text values as potentially malformed UTF-8, which is where this
 /// wrapper type comes in. It provides some basic text-like functionality
 /// similar to the [`bstr` crate] which makes your life a little easier. Such as
@@ -128,7 +128,9 @@ impl Text {
 
     /// Attempt to convert this `Text` into a UTF-8 string slice.
     ///
-    /// Returns an error if the underlying bytes are not valid UTF-8.
+    /// # Errors
+    ///
+    /// Errors if the text is not valid UTF-8.
     ///
     /// # Examples
     ///

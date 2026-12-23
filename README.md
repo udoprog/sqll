@@ -266,8 +266,12 @@ sqlite library in use. See the [`tokio_async` example] for how to do this.
 
 A library which wants its types to work with this crate should depend on
 [`sqll-core`] instead. It has the [`Bind`], [`BindValue`], [`FromColumn`]
-and [`Row`] traits and their derives, does not depend on SQLite, and does not
-get a new version when SQLite does. Everything in it is also exported here.
+and [`Row`] traits and their derives, and does not depend on SQLite. Its types
+keep working when an application updates `sqll`, which gets a new version
+when SQLite does. Only one version of `sqll` can be part of a program, since
+it links to the SQLite library.
+
+Everything in it is also exported here.
 
 <br>
 
@@ -328,8 +332,8 @@ Each item which needs a feature is marked with it in the documentation.
 The rest of the crate needs no feature of its own, including
 [`Connection::transaction`], [`JournalMode`] and [`Synchronous`], and the
 [`FromColumn`], [`BindValue`], [`Bind`] and [`Row`] traits. A crate which only
-implements those traits can depend on sqll with `default-features = false`
-and leave how sqlite is linked and threaded to the final binary.
+implements those traits should depend on [`sqll-core`], see
+[Integrating with `sqll`](#integrating-with-sqll).
 
 [^sqll-sys]: This is a forwarded sqll-sys option, see [`sqll_sys`].
 
@@ -371,7 +375,7 @@ have been copied under the MIT license.
 [`OpenOptions::open`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.open
 [`OpenOptions::open_c_str`]: https://docs.rs/sqll/latest/sqll/struct.OpenOptions.html#method.open_c_str
 [`OwnedBytes`]: https://docs.rs/sqll/latest/sqll/struct.OwnedBytes.html
-[`OwnedValue`]: https://docs.rs/sqll/latest/sqll/enum.OwnedValue.html
+[`OwnedValue`]: https://docs.rs/sqll/latest/sqll/struct.OwnedValue.html
 [`Path`]: https://doc.rust-lang.org/std/path/struct.Path.html
 [`Pool`]: https://docs.rs/sqll/latest/sqll/struct.Pool.html
 [`Prepared`]: https://docs.rs/sqll/latest/sqll/struct.Prepared.html

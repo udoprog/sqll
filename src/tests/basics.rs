@@ -445,7 +445,11 @@ fn out_of_range_indexes() -> Result<()> {
     assert!(stmt.step()?.is_row());
 
     for n in [1, i32::MAX as usize, u32::MAX as usize, usize::MAX] {
-        assert_eq!(stmt.column::<i64>(n).unwrap_err().code(), Code::MISMATCH);
+        assert_eq!(stmt.column::<i64>(n).unwrap_err().code(), Code::RANGE);
+        assert_eq!(
+            stmt.column::<Option<i64>>(n).unwrap_err().code(),
+            Code::RANGE
+        );
     }
 
     Ok(())

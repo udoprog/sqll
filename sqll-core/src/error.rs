@@ -2,6 +2,7 @@ use core::error;
 #[cfg(feature = "alloc")]
 use core::ffi::c_int;
 use core::fmt;
+use core::panic::{RefUnwindSafe, UnwindSafe};
 
 #[cfg(feature = "alloc")]
 use alloc::boxed::Box;
@@ -424,6 +425,11 @@ impl Error {
     }
 }
 
+// The message and source are only ever read, so these hold no matter which source
+// the error has. Without them it would depend on the `alloc` feature.
+impl UnwindSafe for Error {}
+impl RefUnwindSafe for Error {}
+
 impl fmt::Debug for Error {
     #[inline]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -486,7 +492,10 @@ impl error::Error for Error {
     }
 }
 
-/// Error raised when failing to convert a string into a `FixedBlob`.
+/// Error raised when something does not fit in a [`FixedBlob`] or [`FixedText`].
+///
+/// [`FixedBlob`]: crate::FixedBlob
+/// [`FixedText`]: crate::FixedText
 ///
 /// # Examples
 ///

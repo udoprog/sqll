@@ -6,14 +6,14 @@
 //!
 //! This is what a library depends on to make its types usable with the [`sqll`
 //! crate]. The version of `sqll` follows the SQLite library it is built against,
-//! while this crate has no dependency on SQLite and only changes when the traits
-//! do.
+//! while this crate has no dependency on SQLite and stays compatible.
 //!
 //! * **Derive or implement** `Bind`, `BindValue`, `FromColumn` and `Row`.
 //! * **No C library.** Nothing here builds or links SQLite.
 //! * **Works without `std`,** and without an allocator.
 //!
 //! Applications should use `sqll` directly. It exports everything in this crate.
+//! Version 0.17 or later is needed for that.
 //!
 //! <br>
 //!
@@ -23,7 +23,9 @@
 //! use sqll_core::{BindValue, FromColumn, Row};
 //!
 //! #[derive(Debug, PartialEq, FromColumn, BindValue)]
-//! pub struct UserId(i64);
+//! pub struct UserId {
+//!     value: i64,
+//! }
 //!
 //! #[derive(Debug, PartialEq, Row)]
 //! pub struct User {
@@ -37,7 +39,9 @@
 //! ```rust
 //! # use sqll_core::{BindValue, FromColumn, Row};
 //! # #[derive(Debug, PartialEq, FromColumn, BindValue)]
-//! # pub struct UserId(i64);
+//! # pub struct UserId {
+//! #     value: i64,
+//! # }
 //! # #[derive(Debug, PartialEq, Row)]
 //! # pub struct User { pub id: UserId, pub name: String }
 //! use sqll::Connection;
@@ -50,12 +54,13 @@
 //! "#)?;
 //!
 //! let mut stmt = c.prepare("SELECT id, name FROM users WHERE id = ?")?;
-//! let user = stmt.first::<User>(UserId(2))?;
-//! assert_eq!(user, Some(User { id: UserId(2), name: String::from("Bob") }));
+//! let user = stmt.first::<User>(UserId { value: 2 })?;
+//! assert_eq!(user, Some(User { id: UserId { value: 2 }, name: String::from("Bob") }));
 //! # Ok::<_, sqll::Error>(())
 //! ```
 //!
-//! The attributes of the derives are documented in [`sqll`][derives].
+//! Each derive lists the attributes it supports, and [`sqll`][derives] has examples
+//! of all of them.
 //!
 //! <br>
 //!
@@ -66,6 +71,37 @@
 //!   errors a message. Enabled by default.
 //! * `derive` - Enables the derives. Enabled by default.
 //!
+//! A library which supports `no_std` has to use `default-features = false`.
+//!
+//! <br>
+//!
+//! ## Compatibility
+//!
+//! This crate follows [semantic versioning]. A library which uses it has it as a
+//! public dependency, so going to a new major version is a breaking change for
+//! the library too.
+//!
+//! These can happen in a minor version:
+//!
+//! * New constants in [`Code`], when SQLite adds one.
+//! * New kinds of [`Value`] and [`OwnedValue`], so expect that no method matches.
+//! * New methods in [`Bind`], [`BindValue`], [`FromColumn`], [`Row`],
+//!   [`Parameters`] and [`Columns`], which always have a default implementation.
+//!   The last two can always be used as trait objects.
+//! * New types which implement the traits.
+//! * A newer version of Rust being needed.
+//!
+//! These are not covered at all, so don't depend on them:
+//!
+//! * Items which are hidden from the documentation.
+//! * The text of errors, and what `Debug` prints.
+//!
+//! [semantic versioning]: https://semver.org
+//! [`Bind`]: trait@Bind
+//! [`BindValue`]: trait@BindValue
+//! [`FromColumn`]: trait@FromColumn
+//! [`Row`]: trait@Row
+//! [`OwnedValue`]: https://docs.rs/sqll-core/latest/sqll_core/struct.OwnedValue.html
 //! [SQLite]: https://www.sqlite.org
 //! [`sqll` crate]: https://docs.rs/sqll
 //! [derives]: https://docs.rs/sqll/latest/sqll/derive.Row.html
@@ -82,6 +118,8 @@ extern crate std;
 #[cfg(feature = "alloc")]
 extern crate alloc;
 
+#[doc(hidden)]
+pub mod __derive;
 #[doc(hidden)]
 pub mod __private;
 mod bind;
@@ -147,13 +185,28 @@ pub use self::value_type::ValueType;
 
 /// Derive macro for [`Bind`](trait@Bind).
 ///
-/// This is the same as [the derive in `sqll`][sqll], which documents the
-/// attributes it supports. The only difference is that the generated code uses
-/// the `sqll_core` crate by default:
+/// Each field is bound with [`BindValue`](trait@BindValue), in order.
 ///
-/// * `#[sql(crate)]` uses the current crate, for one which exports the items of
-///   this crate from its root.
-/// * `#[sql(crate = <path>)]` uses the crate at the given path.
+/// Attributes on the struct:
+///
+/// * `#[sql(crate)]` - Use the current crate instead of `::sqll_core`.
+/// * `#[sql(crate = <path>)]` - Use the crate at the given path.
+/// * `#[sql(named)]` - Bind each field to the parameter with its name, such as
+///   `:name`.
+///
+/// Attributes on a field:
+///
+/// * `#[sql(index = <integer>)]` - Bind to the parameter with this index, starting
+///   at `0`. Fields after it continue from there.
+/// * `#[sql(name = c"..")]` - Bind to the parameter with this name, including its
+///   prefix.
+///
+/// The crate which is used has to export everything in this one with
+/// `pub use sqll_core::*`, since the generated code also uses items which are not
+/// documented.
+///
+/// See [the same derive in `sqll`][sqll] for examples. That one uses `::sqll`
+/// instead of `::sqll_core`.
 ///
 /// [sqll]: https://docs.rs/sqll/latest/sqll/derive.Bind.html
 ///
@@ -175,13 +228,28 @@ pub use sqll_core_macros::BindCore as Bind;
 
 /// Derive macro for [`Row`](trait@Row).
 ///
-/// This is the same as [the derive in `sqll`][sqll], which documents the
-/// attributes it supports. The only difference is that the generated code uses
-/// the `sqll_core` crate by default:
+/// Each field is read with [`FromColumn`](trait@FromColumn), in order.
 ///
-/// * `#[sql(crate)]` uses the current crate, for one which exports the items of
-///   this crate from its root.
-/// * `#[sql(crate = <path>)]` uses the crate at the given path.
+/// Attributes on the struct:
+///
+/// * `#[sql(crate)]` - Use the current crate instead of `::sqll_core`.
+/// * `#[sql(crate = <path>)]` - Use the crate at the given path.
+/// * `#[sql(marker = <name>)]` - Generate a type with this name which declares the
+///   row, see [`TypedRow`].
+/// * `#[sql(named)]` - Has no effect, it is for [`Bind`](derive@Bind).
+///
+/// Attributes on a field:
+///
+/// * `#[sql(index = <integer>)]` - Read the column with this index, starting at
+///   `0`. Fields after it continue from there.
+/// * `#[sql(name = c"..")]` - Has no effect, it is for [`Bind`](derive@Bind).
+///
+/// The crate which is used has to export everything in this one with
+/// `pub use sqll_core::*`, since the generated code also uses items which are not
+/// documented.
+///
+/// See [the same derive in `sqll`][sqll] for examples. That one uses `::sqll`
+/// instead of `::sqll_core`.
 ///
 /// [sqll]: https://docs.rs/sqll/latest/sqll/derive.Row.html
 ///
@@ -203,13 +271,35 @@ pub use sqll_core_macros::RowCore as Row;
 
 /// Derive macro for [`FromColumn`](trait@FromColumn).
 ///
-/// This is the same as [the derive in `sqll`][sqll], which documents the
-/// attributes it supports. The only difference is that the generated code uses
-/// the `sqll_core` crate by default:
+/// The type is a struct with one field, or an enum without any fields.
 ///
-/// * `#[sql(crate)]` uses the current crate, for one which exports the items of
-///   this crate from its root.
-/// * `#[sql(crate = <path>)]` uses the crate at the given path.
+/// Attributes on the type:
+///
+/// * `#[sql(crate)]` - Use the current crate instead of `::sqll_core`.
+/// * `#[sql(crate = <path>)]` - Use the crate at the given path.
+/// * `#[sql(marker = <name>)]` - Generate a type with this name which declares the
+///   column, see [`TypedColumn`].
+/// * `#[sql(transparent)]` - Has no effect on a struct, which always uses its
+///   field.
+/// * `#[sql(integer)]` - Store an enum as an integer.
+/// * `#[sql(text)]` - Store an enum as text.
+/// * `#[sql(rename_all = "..")]` - Convert the names of the variants, to
+///   `"lowercase"`, `"UPPERCASE"`, `"snake_case"`, `"SCREAMING_SNAKE_CASE"` or
+///   `"kebab-case"`.
+///
+/// Attributes on a variant:
+///
+/// * `#[sql(value = <integer>)]` - The integer to store instead of the
+///   discriminant.
+/// * `#[sql(rename = "..")]` - The text to store instead of the name.
+/// * `#[sql(other)]` - Read any value which matches no variant as this one.
+///
+/// The crate which is used has to export everything in this one with
+/// `pub use sqll_core::*`, since the generated code also uses items which are not
+/// documented.
+///
+/// See [the same derive in `sqll`][sqll] for examples. That one uses `::sqll`
+/// instead of `::sqll_core`.
 ///
 /// [sqll]: https://docs.rs/sqll/latest/sqll/derive.FromColumn.html
 ///
@@ -219,7 +309,9 @@ pub use sqll_core_macros::RowCore as Row;
 /// use sqll_core::FromColumn;
 ///
 /// #[derive(FromColumn)]
-/// struct UserId(i64);
+/// struct UserId {
+///     value: i64,
+/// }
 /// ```
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
@@ -228,13 +320,37 @@ pub use sqll_core_macros::FromColumnCore as FromColumn;
 
 /// Derive macro for [`BindValue`](trait@BindValue).
 ///
-/// This is the same as [the derive in `sqll`][sqll], which documents the
-/// attributes it supports. The only difference is that the generated code uses
-/// the `sqll_core` crate by default:
+/// This also implements [`Bind`](trait@Bind) for binding it as the only parameter.
 ///
-/// * `#[sql(crate)]` uses the current crate, for one which exports the items of
-///   this crate from its root.
-/// * `#[sql(crate = <path>)]` uses the crate at the given path.
+/// The type is a struct with one field, or an enum without any fields.
+///
+/// Attributes on the type:
+///
+/// * `#[sql(crate)]` - Use the current crate instead of `::sqll_core`.
+/// * `#[sql(crate = <path>)]` - Use the crate at the given path.
+/// * `#[sql(marker = <name>)]` - Has no effect, it is for
+///   [`FromColumn`](derive@FromColumn).
+/// * `#[sql(transparent)]` - Has no effect on a struct, which always uses its
+///   field.
+/// * `#[sql(integer)]` - Store an enum as an integer.
+/// * `#[sql(text)]` - Store an enum as text.
+/// * `#[sql(rename_all = "..")]` - Convert the names of the variants, to
+///   `"lowercase"`, `"UPPERCASE"`, `"snake_case"`, `"SCREAMING_SNAKE_CASE"` or
+///   `"kebab-case"`.
+///
+/// Attributes on a variant:
+///
+/// * `#[sql(value = <integer>)]` - The integer to store instead of the
+///   discriminant.
+/// * `#[sql(rename = "..")]` - The text to store instead of the name.
+/// * `#[sql(other)]` - Read any value which matches no variant as this one.
+///
+/// The crate which is used has to export everything in this one with
+/// `pub use sqll_core::*`, since the generated code also uses items which are not
+/// documented.
+///
+/// See [the same derive in `sqll`][sqll] for examples. That one uses `::sqll`
+/// instead of `::sqll_core`.
 ///
 /// [sqll]: https://docs.rs/sqll/latest/sqll/derive.BindValue.html
 ///
@@ -244,7 +360,9 @@ pub use sqll_core_macros::FromColumnCore as FromColumn;
 /// use sqll_core::BindValue;
 ///
 /// #[derive(BindValue)]
-/// struct UserId(i64);
+/// struct UserId {
+///     value: i64,
+/// }
 /// ```
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]

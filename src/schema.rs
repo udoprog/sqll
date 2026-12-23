@@ -550,8 +550,8 @@ fn diff_table(diff: &mut Diff, a: &Table, b: &Table) {
         if x.ty != y.ty {
             diff.push(format_args!(
                 "~ column {t}.{c}: type {} -> {}",
-                OrNone(&x.ty),
-                OrNone(&y.ty)
+                OrNone { value: &x.ty },
+                OrNone { value: &y.ty }
             ));
         }
 
@@ -565,8 +565,12 @@ fn diff_table(diff: &mut Diff, a: &Table, b: &Table) {
         if x.default != y.default {
             diff.push(format_args!(
                 "~ column {t}.{c}: default {} -> {}",
-                OrNone(x.default.as_deref().unwrap_or_default()),
-                OrNone(y.default.as_deref().unwrap_or_default())
+                OrNone {
+                    value: x.default.as_deref().unwrap_or_default()
+                },
+                OrNone {
+                    value: y.default.as_deref().unwrap_or_default()
+                }
             ));
         }
 
@@ -614,8 +618,14 @@ fn diff_table(diff: &mut Diff, a: &Table, b: &Table) {
     if order_a != order_b {
         diff.push(format_args!(
             "~ table {t}: column order ({}) -> ({})",
-            Names(&a.columns, &b.columns),
-            Names(&b.columns, &a.columns),
+            Names {
+                columns: &a.columns,
+                other: &b.columns
+            },
+            Names {
+                columns: &b.columns,
+                other: &a.columns
+            },
         ));
     }
 
@@ -1217,28 +1227,37 @@ impl fmt::Display for Diff {
 }
 
 /// Show `<none>` for an empty string.
-struct OrNone<'a>(&'a str);
+struct OrNone<'a> {
+    value: &'a str,
+}
 
 impl fmt::Display for OrNone<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0.is_empty() {
+        if self.value.is_empty() {
             f.write_str("<none>")
         } else {
-            f.write_str(self.0)
+            f.write_str(self.value)
         }
     }
 }
 
 /// The names of the columns in `columns` which are also in `other`, separated
 /// by commas.
-struct Names<'a>(&'a [Column], &'a [Column]);
+struct Names<'a> {
+    columns: &'a [Column],
+    other: &'a [Column],
+}
 
 impl fmt::Display for Names<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut first = true;
 
-        for c in self.0 {
-            if !self.1.iter().any(|o| o.name.eq_ignore_ascii_case(&c.name)) {
+        for c in self.columns {
+            if !self
+                .other
+                .iter()
+                .any(|o| o.name.eq_ignore_ascii_case(&c.name))
+            {
                 continue;
             }
 

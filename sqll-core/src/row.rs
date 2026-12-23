@@ -53,9 +53,6 @@ use crate::{Column, Columns, Error, FromColumn};
 ///     age: u32,
 /// }
 ///
-/// #[derive(Row)]
-/// struct PersonTuple<'stmt>(&'stmt str, u32);
-///
 /// let mut c = Connection::open_in_memory()?;
 ///
 /// c.execute(r#"
@@ -73,7 +70,7 @@ use crate::{Column, Columns, Error, FromColumn};
 ///
 /// results.reset()?;
 ///
-/// while let Some(PersonTuple(name, age)) = results.next::<PersonTuple<'_>>()? {
+/// while let Some((name, age)) = results.next::<(&str, u32)>()? {
 ///     println!("{name} is {age} years old");
 /// }
 /// # Ok::<_, sqll::Error>(())
@@ -90,9 +87,6 @@ use crate::{Column, Columns, Error, FromColumn};
 ///     age: u32,
 /// }
 ///
-/// #[derive(Row)]
-/// struct PersonTuple(String, u32);
-///
 /// let mut c = Connection::open_in_memory()?;
 ///
 /// c.execute(r#"
@@ -108,7 +102,7 @@ use crate::{Column, Columns, Error, FromColumn};
 ///     let person = stmt.row::<Person>()?;
 ///     println!("{} is {} years old", person.name, person.age);
 ///
-///     let PersonTuple(name, age) = stmt.row::<PersonTuple>()?;
+///     let (name, age) = stmt.row::<(String, u32)>()?;
 ///     println!("{name} is {age} years old");
 /// }
 /// # Ok::<_, sqll::Error>(())
@@ -139,7 +133,7 @@ where
     where
         S: ?Sized + Columns,
     {
-        crate::ty::read_column(stmt, Column::FIRST)
+        crate::__private::read_column(stmt, Column::FIRST)
     }
 }
 

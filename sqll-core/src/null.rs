@@ -37,7 +37,9 @@ use crate::{BindValue, FromColumn};
 /// ```
 /// use sqll::{Connection, FromColumn, Columns, Result, Null};
 ///
-/// struct MyNull(Null);
+/// struct MyNull {
+///     value: Null,
+/// }
 ///
 /// impl FromColumn<'_> for MyNull {
 ///     type Type = Null;
@@ -47,7 +49,7 @@ use crate::{BindValue, FromColumn};
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyNull(Null))
+///         Ok(MyNull { value: Null })
 ///     }
 /// }
 ///
@@ -61,7 +63,7 @@ use crate::{BindValue, FromColumn};
 ///
 /// let mut stmt = c.prepare("SELECT value FROM test")?;
 ///
-/// assert!(matches!(stmt.next::<MyNull>()?, Some(MyNull(..))));
+/// assert!(matches!(stmt.next::<MyNull>()?, Some(MyNull { .. })));
 /// # Ok::<_, sqll::Error>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]

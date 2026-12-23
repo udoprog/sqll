@@ -1,0 +1,47 @@
+error: `crate` may only be specified once
+ --> tests/ui/attr_repeated.rs:4:23
+  |
+4 | #[sql(crate = ::sqll, crate = ::other)]
+  |                       ^^^^^
+
+error: `named` may only be specified once
+  --> tests/ui/attr_repeated.rs:11:7
+   |
+11 | #[sql(named)]
+   |       ^^^^^
+
+error: `index` may only be specified once
+  --> tests/ui/attr_repeated.rs:18:22
+   |
+18 |     #[sql(index = 1, index = 2)]
+   |                      ^^^^^
+
+error: `rename_all` may only be specified once
+  --> tests/ui/attr_repeated.rs:23:39
+   |
+23 | #[sql(text, rename_all = "lowercase", rename_all = "UPPERCASE")]
+   |                                       ^^^^^^^^^^
+
+error: `rename` may only be specified once
+  --> tests/ui/attr_repeated.rs:31:25
+   |
+31 |     #[sql(rename = "a", rename = "b")]
+   |                         ^^^^^^
+
+error: `value` may only be specified once
+  --> tests/ui/attr_repeated.rs:38:22
+   |
+38 |     #[sql(value = 1, value = 2)]
+   |                      ^^^^^
+
+error: `other` may only be specified once
+  --> tests/ui/attr_repeated.rs:40:18
+   |
+40 |     #[sql(other, other)]
+   |                  ^^^^^
+
+error: `crate` may only be specified once
+  --> tests/ui/attr_repeated.rs:45:14
+   |
+45 | #[sql(crate, crate = ::sqll)]
+   |              ^^^^^

@@ -39,13 +39,15 @@ use crate::{
 
 /// A collection of flags used to prepare a statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Prepare(c_uint);
+pub struct Prepare {
+    flags: c_uint,
+}
 
 impl Prepare {
     /// No flags.
     ///
     /// This provides the default behavior when preparing a statement.
-    pub const EMPTY: Self = Self(0);
+    pub const EMPTY: Self = Self { flags: 0 };
 
     /// The PERSISTENT flag is a hint to the query planner that the prepared
     /// statement will be retained for a long time and probably reused many
@@ -56,24 +58,32 @@ impl Prepare {
     /// The current implementation acts on this hint by avoiding the use of
     /// lookaside memory so as not to deplete the limited store of lookaside
     /// memory. Future versions of SQLite may act on this hint differently.
-    pub const PERSISTENT: Self = Self(ffi::SQLITE_PREPARE_PERSISTENT as c_uint);
+    pub const PERSISTENT: Self = Self {
+        flags: ffi::SQLITE_PREPARE_PERSISTENT as c_uint,
+    };
 
     /// The NORMALIZE flag is a no-op. This flag used to be required for any
     /// prepared statement that wanted to use the normalized sql interface.
     /// However, the normalized sql interface is now available to all prepared
     /// statements, regardless of whether or not they use this flag.
-    pub const NORMALIZE: Self = Self(ffi::SQLITE_PREPARE_NORMALIZE as c_uint);
+    pub const NORMALIZE: Self = Self {
+        flags: ffi::SQLITE_PREPARE_NORMALIZE as c_uint,
+    };
 
     /// The NO_VTAB flag causes the SQL compiler to return an error if the
     /// statement uses any virtual tables.
-    pub const NO_VTAB: Self = Self(ffi::SQLITE_PREPARE_NO_VTAB as c_uint);
+    pub const NO_VTAB: Self = Self {
+        flags: ffi::SQLITE_PREPARE_NO_VTAB as c_uint,
+    };
 }
 
 impl BitOr for Prepare {
     type Output = Self;
 
     fn bitor(self, rhs: Self) -> Self::Output {
-        Self(self.0 | rhs.0)
+        Self {
+            flags: self.flags | rhs.flags,
+        }
     }
 }
 
@@ -357,7 +367,7 @@ unsafe fn prepare_on(
             db.as_ptr(),
             ptr,
             len,
-            flags.0,
+            flags.flags,
             raw.as_mut_ptr(),
             rest.as_mut_ptr(),
         );

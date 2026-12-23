@@ -27,7 +27,9 @@ mod sealed {
 /// use sqll::ty;
 ///
 /// #[derive(Debug)]
-/// struct MyType(i64);
+/// struct MyType {
+///     value: i64,
+/// }
 ///
 /// impl FromColumn<'_> for MyType {
 ///     type Type = ty::Integer;
@@ -37,7 +39,7 @@ mod sealed {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyType(i64::from_column(stmt, index)?))
+///         Ok(MyType { value: i64::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -63,7 +65,9 @@ mod sealed {
 /// use sqll::ty;
 ///
 /// #[derive(Debug, PartialEq)]
-/// struct MyType(Option<i64>);
+/// struct MyType {
+///     value: Option<i64>,
+/// }
 ///
 /// impl FromColumn<'_> for MyType {
 ///     type Type = ty::Nullable<ty::Integer>;
@@ -73,7 +77,7 @@ mod sealed {
 ///     where
 ///         S: ?Sized + Columns,
 ///     {
-///         Ok(MyType(<_>::from_column(stmt, index)?))
+///         Ok(MyType { value: <_>::from_column(stmt, index)? })
 ///     }
 /// }
 ///
@@ -86,8 +90,8 @@ mod sealed {
 /// "#)?;
 ///
 /// let mut select = c.prepare("SELECT value FROM nulls")?;
-/// assert_eq!(select.next::<MyType>()?, Some(MyType(None)));
-/// assert_eq!(select.next::<MyType>()?, Some(MyType(Some(42))));
+/// assert_eq!(select.next::<MyType>()?, Some(MyType { value: None }));
+/// assert_eq!(select.next::<MyType>()?, Some(MyType { value: Some(42) }));
 /// assert_eq!(select.next::<MyType>()?, None);
 /// # Ok::<_, sqll::Error>(())
 /// ```

@@ -6,7 +6,9 @@ struct Person<'stmt> {
 }
 
 #[derive(FromColumn)]
-struct Name<'stmt>(&'stmt str);
+struct Name<'stmt> {
+    value: &'stmt str,
+}
 
 struct Custom;
 
