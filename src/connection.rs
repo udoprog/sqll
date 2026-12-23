@@ -31,7 +31,8 @@ use crate::{
     TransactionBehavior,
 };
 
-/// A collection of flags use to prepare a statement.
+/// A collection of flags used to prepare a statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Prepare(c_uint);
 
 impl Prepare {
@@ -1518,6 +1519,10 @@ impl Connection {
     /// The `name` parameter specifies the name of the database to serialize,
     /// which is typically `c"main"` for the main database.
     ///
+    /// # Errors
+    ///
+    /// Errors with [`Code::ERROR`] if there is no such database.
+    ///
     /// # Examples
     ///
     /// ```
@@ -1551,9 +1556,16 @@ impl Connection {
             let mut len = MaybeUninit::uninit();
 
             match ffi::sqlite3_serialize(self.raw.as_ptr(), name.as_ptr(), len.as_mut_ptr(), 0) {
-                ptr if ptr.is_null() => {
-                    Err(Error::new(Code::NOMEM, "failed to serialize database"))
-                }
+                ptr if ptr.is_null() => match len.assume_init() {
+                    // A database without any pages.
+                    0 => Ok(OwnedBytes::new()),
+                    // The size is only known once the database has been read.
+                    1.. => Err(Error::new(Code::NOMEM, "failed to serialize database")),
+                    _ if self.database_read_only(name).is_err() => {
+                        Err(Error::new(Code::ERROR, DatabaseNotFound))
+                    }
+                    _ => Err(Error::new(Code::ERROR, "failed to read database")),
+                },
                 ptr => {
                     let ptr = NonNull::new_unchecked(ptr);
                     let len = len.assume_init();
@@ -1860,7 +1872,8 @@ where
     /// ```
     #[inline]
     pub fn persistent(self) -> Self {
-        self.with_flags(Prepare::PERSISTENT)
+        let flags = self.flags | Prepare::PERSISTENT;
+        self.with_flags(flags)
     }
 
     /// Build the prepared statement.

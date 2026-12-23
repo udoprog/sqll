@@ -414,24 +414,24 @@ note: required by a bound in `column`
 26 | fn column<T: TypedColumn>() {}
    |              ^^^^^^^^^^^ required by this bound in `column`
 
-error[E0277]: `usize` can't be used to declare a column
+error[E0277]: `char` can't be used to declare a column
   --> tests/ui/typed_declare_invalid.rs:55:14
    |
-55 |     column::<usize>();
-   |              ^^^^^ the trait `TypedColumn` is not implemented for `usize`
+55 |     column::<char>();
+   |              ^^^^ the trait `TypedColumn` is not implemented for `char`
    |
    = note: columns which borrow are declared with `Ref`, such as `Ref<str>` for `&str`
    = note: structs which borrow are declared with the marker from `#[sql(marker = ..)]`
    = note: types which implement `FromColumn` by hand have to be wrapped in a struct which derives it
    = help: the following other types implement trait `TypedColumn`:
-             f32
-             f64
-             i128
-             i16
-             i32
-             i64
-             i8
-             u128
+             Box<[u8]>
+             Box<str>
+             FixedBlob<N>
+             FixedText<N>
+             Option<T>
+             OwnedValue
+             String
+             Vec<u8>
            and $N others
 note: required by a bound in `column`
   --> tests/ui/typed_declare_invalid.rs:26:14

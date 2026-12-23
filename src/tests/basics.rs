@@ -450,3 +450,49 @@ fn out_of_range_indexes() -> Result<()> {
 
     Ok(())
 }
+
+#[test]
+fn pointer_sized_integers() -> Result<()> {
+    let c = Connection::open_in_memory()?;
+    let mut stmt = c.prepare("SELECT ?")?;
+
+    assert_eq!(stmt.first::<usize>(42usize)?, Some(42));
+    assert_eq!(stmt.first::<isize>(-42isize)?, Some(-42));
+    assert_eq!(stmt.first::<usize>(-1).unwrap_err().code(), Code::MISMATCH);
+    Ok(())
+}
+
+#[test]
+fn serialize_missing_and_empty() -> Result<()> {
+    let c = Connection::open_in_memory()?;
+    assert_eq!(c.serialize(c"missing").unwrap_err().code(), Code::ERROR);
+
+    c.deserialize(c"main", crate::OwnedBytes::new())?;
+    assert!(c.serialize(c"main")?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn persistent_keeps_other_flags() -> Result<()> {
+    use crate::Prepare;
+
+    let c = Connection::open_in_memory()?;
+    let sql = "SELECT * FROM pragma_table_info('t')";
+    assert!(c.prepare_with(sql).persistent().build().is_ok());
+
+    let stmt = c
+        .prepare_with(sql)
+        .with_flags(Prepare::NO_VTAB)
+        .persistent();
+    assert!(stmt.build().is_err());
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "threadsafe")]
+fn owned_bytes_on_another_thread() -> Result<()> {
+    let bytes = Connection::open_in_memory()?.serialize(c"main")?;
+    let len = bytes.len();
+    assert_eq!(std::thread::spawn(move || bytes.len()).join().unwrap(), len);
+    Ok(())
+}

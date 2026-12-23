@@ -691,7 +691,17 @@ lossy!(u16, "integer {} cannot be converted to u16");
 lossy!(u32, "integer {} cannot be converted to u32");
 lossy!(u64, "integer {} cannot be converted to u64");
 lossy!(u128, "integer {} cannot be converted to u128");
+lossy!(usize, "integer {} cannot be converted to usize");
 lossless!(i128);
+
+cfg_select! {
+    target_pointer_width = "64" => {
+        lossless!(isize);
+    }
+    _ => {
+        lossy!(isize, "integer {} cannot be converted to isize");
+    }
+}
 
 /// [`FromColumn`] implementation which returns a borrowed [`Text`].
 ///

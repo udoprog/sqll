@@ -213,6 +213,12 @@ impl OwnedBytes {
     /// Grow the allocation so that it can hold at least `needed` bytes, where
     /// `needed` is larger than the current capacity.
     fn grow_to(&mut self, needed: usize) -> Result<(), AllocError> {
+        // The allocator of an SQLite which is not thread safe can't be used from
+        // more than one thread, which this type otherwise allows.
+        if cfg!(feature = "threadsafe") && unsafe { ffi::sqlite3_threadsafe() } == 0 {
+            return Err(AllocError);
+        }
+
         let Some(new_cap) = grown_capacity(needed) else {
             return Err(AllocError);
         };
@@ -264,6 +270,15 @@ fn grown_capacity(needed: usize) -> Option<usize> {
 
     Some(cap)
 }
+
+// SAFETY: This owns its allocation. The allocator of SQLite is thread safe, which
+// is checked before anything is allocated, here and when opening a connection.
+#[cfg(feature = "threadsafe")]
+unsafe impl Send for OwnedBytes {}
+
+// SAFETY: A shared reference only allows reading and cloning, see above.
+#[cfg(feature = "threadsafe")]
+unsafe impl Sync for OwnedBytes {}
 
 impl Clone for OwnedBytes {
     #[inline]

@@ -52,5 +52,5 @@ fn main() {
 
     // Implemented by hand, or not at all.
     column::<Custom>();
-    column::<usize>();
+    column::<char>();
 }
