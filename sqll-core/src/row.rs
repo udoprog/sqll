@@ -12,16 +12,6 @@ use crate::{Column, Columns, Error, FromColumn};
 /// [`row`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.row
 /// [`Row` derive]: derive@crate::Row
 ///
-/// # Safety
-///
-/// The caller must ensure that the implementation of `from_row` only reads
-/// distinct rows. Attempting to read the same row multiple times may lead to
-/// invalidation of the column value leading to undefined behavior.
-///
-/// This is guaranteed by the [`Row` derive] and any internal implementations.
-///
-/// [`Row` derive]: derive@crate::Row
-///
 /// Tuples of up to 32 elements implement [`Row`]. For wider rows, use the
 /// [`Row` derive] on a struct instead, which has no such limit.
 ///
@@ -123,7 +113,7 @@ use crate::{Column, Columns, Error, FromColumn};
 /// }
 /// # Ok::<_, sqll::Error>(())
 /// ```
-pub unsafe trait Row<'stmt>
+pub trait Row<'stmt>
 where
     Self: Sized,
 {
@@ -136,7 +126,7 @@ where
         S: ?Sized + Columns;
 }
 
-unsafe impl<'stmt, T> Row<'stmt> for T
+impl<'stmt, T> Row<'stmt> for T
 where
     T: FromColumn<'stmt>,
 {
@@ -177,7 +167,7 @@ macro_rules! ignore {
 /// assert_eq!(stmt.next::<()>()?, None);
 /// # Ok::<_, sqll::Error>(())
 /// ```
-unsafe impl Row<'_> for () {
+impl Row<'_> for () {
     const COUNT: usize = 0;
 
     #[inline]
@@ -217,7 +207,7 @@ macro_rules! implement_tuple {
         /// }
         /// # Ok::<_, sqll::Error>(())
         /// ```
-        unsafe impl<'stmt, $ty0, $($ty,)*> Row<'stmt> for ($ty0, $($ty,)*)
+        impl<'stmt, $ty0, $($ty,)*> Row<'stmt> for ($ty0, $($ty,)*)
         where
             $ty0: FromColumn<'stmt>,
             $($ty: FromColumn<'stmt>,)*

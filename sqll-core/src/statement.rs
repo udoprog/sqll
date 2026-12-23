@@ -12,6 +12,11 @@ use crate::{Column, Index, Result, Text, ValueType};
 /// [`BindValue`]: crate::BindValue
 /// [`Statement`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html
 ///
+/// # Compatibility
+///
+/// New methods are only added to this trait with a default implementation, so
+/// that existing implementations keep working.
+///
 /// # Examples
 ///
 /// ```
@@ -62,14 +67,19 @@ pub trait Parameters {
 /// is implemented by [`Statement`], and is what allows them to be implemented
 /// without depending on SQLite.
 ///
-/// The methods read the stored value and never convert it to another type. Use
-/// the implementations of [`FromColumn`] to read a column with its type
-/// checked.
+/// Values borrowed from a column stay valid for as long as the row is borrowed,
+/// no matter which other methods are called. Use the implementations of
+/// [`FromColumn`] to read a column with its type checked.
 ///
 /// [`Row`]: crate::Row
 /// [`FromColumn`]: crate::FromColumn
 /// [`FromUnsizedColumn`]: crate::FromUnsizedColumn
 /// [`Statement`]: https://docs.rs/sqll/latest/sqll/struct.Statement.html
+///
+/// # Compatibility
+///
+/// New methods are only added to this trait with a default implementation, so
+/// that existing implementations keep working.
 ///
 /// # Examples
 ///

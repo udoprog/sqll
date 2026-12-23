@@ -343,7 +343,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
 
             let expanded = quote! {
                 #[automatically_derived]
-                unsafe impl #impl_generics #row_t<#lt> for #ident #ty_generics #where_clause {
+                impl #impl_generics #row_t<#lt> for #ident #ty_generics #where_clause {
                     const COUNT: usize = #count;
 
                     #[inline]
