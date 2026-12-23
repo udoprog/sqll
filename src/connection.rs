@@ -7,6 +7,8 @@ use core::fmt;
 use core::mem::ManuallyDrop;
 use core::mem::MaybeUninit;
 use core::ops::{BitOr, Deref, DerefMut};
+#[cfg(feature = "alloc")]
+use core::ptr::null;
 use core::ptr::{NonNull, null_mut};
 use core::slice;
 
@@ -14,7 +16,9 @@ use core::slice;
 use std::path::Path;
 
 #[cfg(feature = "alloc")]
-use alloc::string::String;
+use alloc::ffi::CString;
+#[cfg(feature = "alloc")]
+use alloc::string::{String, ToString};
 #[cfg(feature = "alloc")]
 use alloc::sync::Arc;
 #[cfg(feature = "alloc")]
@@ -25,6 +29,8 @@ use crate::OwnedBytes;
 #[cfg(feature = "alloc")]
 use crate::busy::{self, BusyHandler};
 use crate::ffi;
+#[cfg(feature = "alloc")]
+use crate::utils::c_to_text;
 use crate::utils::{DatabaseLock, sqlite3_try};
 use crate::{
     Code, DatabaseNotFound, Error, NotThreadSafe, OpenOptions, Result, Statement, Transaction,
@@ -774,6 +780,43 @@ impl Connection {
                 0 => Ok(false),
                 _ => Err(DatabaseNotFound),
             }
+        }
+    }
+
+    /// Get the collation of a column of a table in the `main` database, and if
+    /// it is an `AUTOINCREMENT` column.
+    #[cfg(feature = "alloc")]
+    pub(crate) fn column_metadata(&self, table: &str, column: &str) -> Result<(String, bool)> {
+        let nul = |_| Error::new(Code::MISUSE, "name contains a NUL byte");
+        let table = CString::new(table).map_err(nul)?;
+        let column = CString::new(column).map_err(nul)?;
+        let mut collation = null();
+        let mut autoincrement = 0;
+
+        // SAFETY: The connection is open and every string is null-terminated.
+        // The collation belongs to the schema of the connection, so it is
+        // copied while its mutex is held.
+        unsafe {
+            let lock = DatabaseLock::new(self.raw.as_ptr());
+
+            let code = ffi::sqlite3_table_column_metadata(
+                self.raw.as_ptr(),
+                c"main".as_ptr(),
+                table.as_ptr(),
+                column.as_ptr(),
+                null_mut(),
+                &mut collation,
+                null_mut(),
+                null_mut(),
+                &mut autoincrement,
+            );
+
+            if code != ffi::SQLITE_OK {
+                return Err(lock.error(code));
+            }
+
+            let collation = c_to_text(collation).map_or_else(String::new, |c| c.to_string());
+            Ok((collation, autoincrement != 0))
         }
     }
 

@@ -269,6 +269,7 @@ async fn entry(opts: &Opts) -> Result<()> {
             .allowlist_item("sqlite3_column_(name|type|count|bytes|text|double|int64|null|blob)")
             .allowlist_item("sqlite3_bind_(bytes|text|double|int64|null|blob|parameter_count)")
             .allowlist_item("sqlite3_(malloc|free|realloc)")
+            .allowlist_item("sqlite3_table_column_metadata")
             .allowlist_item("sqlite3_(stmt_readonly|get_autocommit)");
     }
 

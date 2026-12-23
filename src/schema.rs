@@ -34,10 +34,17 @@ const MIGRATIONS_TABLE: &str = "migrations";
 /// of virtual tables and the `migrations` table used by [`Migrations`] are
 /// left out. Use [`describe_excluding`] to leave out other tables.
 ///
-/// Only what SQLite reports through its schema pragmas is described. Notably,
-/// the expressions of `CHECK` constraints, generated columns, partial index
-/// conditions, views and triggers are not compared. Declared column types and
-/// default values are compared as written, so `TEXT` and `text` differ.
+/// Only what SQLite reports about a schema is described, not the SQL it was
+/// created with. These are not compared:
+///
+/// * The expressions of `CHECK` constraints, generated columns, indexes and
+///   partial index conditions.
+/// * The definitions of views and triggers, and the module and arguments of
+///   virtual tables.
+/// * `ON CONFLICT` clauses, and if a foreign key is `DEFERRABLE`.
+///
+/// Names, declared column types and default values are compared as written, so
+/// `TEXT` and `text` differ.
 ///
 /// [`describe`]: Self::describe
 /// [`describe_excluding`]: Self::describe_excluding
@@ -213,6 +220,7 @@ impl Schema {
 
             for row in columns.iter::<(String, String, bool, Option<String>, u32, i64)>() {
                 let (name, ty, not_null, default, primary_key, hidden) = row?;
+                let (collation, autoincrement) = c.column_metadata(&table.name, &name)?;
 
                 table.columns.push(Column {
                     name,
@@ -220,6 +228,8 @@ impl Schema {
                     not_null,
                     default,
                     primary_key,
+                    autoincrement,
+                    collation,
                     kind: match hidden {
                         1 => ColumnKind::Hidden,
                         2 => ColumnKind::Virtual,
@@ -393,6 +403,7 @@ impl Schema {
     /// schemas are equal.
     ///
     /// Tables, columns, named indexes, views and triggers are matched by name,
+    /// ignoring ASCII case,
     /// while the indexes SQLite creates for `UNIQUE` and `PRIMARY KEY`
     /// constraints and foreign keys are matched by what they are. Column order
     /// matters, since `SELECT *` and inserts without column names depend on
@@ -446,8 +457,10 @@ impl Schema {
         }
 
         for a in &self.views {
-            if !other.views.iter().any(|b| b.eq_ignore_ascii_case(a)) {
-                diff.push(format_args!("- view {a}"));
+            match other.views.iter().find(|b| b.eq_ignore_ascii_case(a)) {
+                None => diff.push(format_args!("- view {a}")),
+                Some(b) if a != b => diff.push(format_args!("~ view {a}: name {a} -> {b}")),
+                Some(_) => {}
             }
         }
 
@@ -458,17 +471,19 @@ impl Schema {
         }
 
         for a in &self.triggers {
-            match other
+            let Some(b) = other
                 .triggers
                 .iter()
                 .find(|b| b.name.eq_ignore_ascii_case(&a.name))
-            {
-                None => diff.push(format_args!("- trigger {} ON {}", a.name, a.table)),
-                Some(b) if a.table != b.table => diff.push(format_args!(
-                    "~ trigger {}: table {} -> {}",
-                    a.name, a.table, b.table
-                )),
-                Some(_) => {}
+            else {
+                diff.push(format_args!("- trigger {} ON {}", a.name, a.table));
+                continue;
+            };
+
+            for (what, x, y) in [("name", &a.name, &b.name), ("table", &a.table, &b.table)] {
+                if x != y {
+                    diff.push(format_args!("~ trigger {}: {what} {x} -> {y}", a.name));
+                }
             }
         }
 
@@ -488,6 +503,10 @@ impl Schema {
 
 fn diff_table(diff: &mut Diff, a: &Table, b: &Table) {
     let t = &a.name;
+
+    if a.name != b.name {
+        diff.push(format_args!("~ table {t}: name {t} -> {}", b.name));
+    }
 
     for (what, x, y) in [
         ("without rowid", a.without_rowid, b.without_rowid),
@@ -524,6 +543,10 @@ fn diff_table(diff: &mut Diff, a: &Table, b: &Table) {
 
         let c = &x.name;
 
+        if x.name != y.name {
+            diff.push(format_args!("~ column {t}.{c}: name {c} -> {}", y.name));
+        }
+
         if x.ty != y.ty {
             diff.push(format_args!(
                 "~ column {t}.{c}: type {} -> {}",
@@ -551,6 +574,20 @@ fn diff_table(diff: &mut Diff, a: &Table, b: &Table) {
             diff.push(format_args!(
                 "~ column {t}.{c}: primary key {} -> {}",
                 x.primary_key, y.primary_key
+            ));
+        }
+
+        if x.autoincrement != y.autoincrement {
+            diff.push(format_args!(
+                "~ column {t}.{c}: autoincrement {} -> {}",
+                x.autoincrement, y.autoincrement
+            ));
+        }
+
+        if x.collation != y.collation {
+            diff.push(format_args!(
+                "~ column {t}.{c}: collation {} -> {}",
+                x.collation, y.collation
             ));
         }
 
@@ -590,42 +627,43 @@ fn diff_table(diff: &mut Diff, a: &Table, b: &Table) {
         })
     };
 
-    for x in &a.indexes {
-        match &x.name {
-            Some(name) => match named(&b.indexes, name) {
-                None => diff.push(format_args!("- index {t}: {x}")),
-                Some(i) if b.indexes[i] != *x => {
-                    diff.push(format_args!("~ index {t}: {x} -> {}", b.indexes[i]))
-                }
-                Some(_) => {}
-            },
-            None if !b.indexes.contains(x) => diff.push(format_args!("- index {t}: {x}")),
-            None => {}
+    for x in missing(&a.indexes, &b.indexes) {
+        match x.name.as_deref().and_then(|name| named(&b.indexes, name)) {
+            None => diff.push(format_args!("- index {t}: {x}")),
+            Some(i) => diff.push(format_args!("~ index {t}: {x} -> {}", b.indexes[i])),
         }
     }
 
-    for y in &b.indexes {
-        let missing = match &y.name {
-            Some(name) => named(&a.indexes, name).is_none(),
-            None => !a.indexes.contains(y),
-        };
-
-        if missing {
+    for y in missing(&b.indexes, &a.indexes) {
+        if y.name
+            .as_deref()
+            .and_then(|name| named(&a.indexes, name))
+            .is_none()
+        {
             diff.push(format_args!("+ index {t}: {y}"));
         }
     }
 
-    for x in &a.foreign_keys {
-        if !b.foreign_keys.contains(x) {
-            diff.push(format_args!("- foreign key {t}: {x}"));
-        }
+    for x in missing(&a.foreign_keys, &b.foreign_keys) {
+        diff.push(format_args!("- foreign key {t}: {x}"));
     }
 
-    for y in &b.foreign_keys {
-        if !a.foreign_keys.contains(y) {
-            diff.push(format_args!("+ foreign key {t}: {y}"));
-        }
+    for y in missing(&b.foreign_keys, &a.foreign_keys) {
+        diff.push(format_args!("+ foreign key {t}: {y}"));
     }
+}
+
+/// Iterate over the items of `from` which are not in `other`, where one which
+/// is repeated has to be there as many times.
+fn missing<'a, T>(from: &'a [T], other: &'a [T]) -> impl Iterator<Item = &'a T>
+where
+    T: PartialEq,
+{
+    from.iter().enumerate().filter_map(move |(n, x)| {
+        let before = from.iter().take(n).filter(|y| *y == x).count();
+        let there = other.iter().filter(|y| *y == x).count();
+        (before >= there).then_some(x)
+    })
 }
 
 /// A table in a [`Schema`].
@@ -710,6 +748,10 @@ pub struct Column {
     /// The 1-based position of the column in the primary key of the table, or
     /// 0 if it is not part of it.
     pub primary_key: u32,
+    /// If the column is declared `AUTOINCREMENT`.
+    pub autoincrement: bool,
+    /// The name of the collation of the column.
+    pub collation: String,
     /// What kind of column it is.
     pub kind: ColumnKind,
 }
@@ -730,12 +772,20 @@ impl fmt::Display for Column {
             }
         }
 
+        if self.autoincrement {
+            write!(f, " AUTOINCREMENT")?;
+        }
+
         if self.not_null {
             write!(f, " NOT NULL")?;
         }
 
         if let Some(default) = &self.default {
             write!(f, " DEFAULT {default}")?;
+        }
+
+        if !self.collation.eq_ignore_ascii_case("BINARY") {
+            write!(f, " COLLATE {}", self.collation)?;
         }
 
         match self.kind {

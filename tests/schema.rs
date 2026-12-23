@@ -331,3 +331,66 @@ fn quoted_names() -> Result<()> {
     assert_eq!(table.indexes[0].columns[0].name.as_deref(), Some("a b"));
     Ok(())
 }
+
+/// Test that two schemas are unequal, and list what differs.
+fn unequal(a: &str, b: &str) -> Result<String> {
+    let (a, b) = (Schema::from_sql(a)?, Schema::from_sql(b)?);
+    assert_ne!(a, b);
+    assert!(!b.diff(&a).is_empty());
+    Ok(a.diff(&b).to_string())
+}
+
+#[test]
+fn autoincrement_and_collation() -> Result<()> {
+    let diff = unequal(
+        "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)",
+        "CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT COLLATE NOCASE)",
+    )?;
+
+    assert_eq!(
+        diff,
+        "~ column t.id: autoincrement false -> true\n\
+         ~ column t.name: collation BINARY -> NOCASE"
+    );
+
+    let diff = unequal(
+        "CREATE TABLE t (id INTEGER)",
+        "CREATE TABLE t (id INTEGER, name TEXT COLLATE NOCASE)",
+    )?;
+
+    assert_eq!(diff, "+ column t.name TEXT COLLATE NOCASE");
+    Ok(())
+}
+
+#[test]
+fn names_in_another_case() -> Result<()> {
+    let diff = unequal(
+        "CREATE TABLE t (a); CREATE INDEX i ON t (a); CREATE VIEW v AS SELECT 1;
+         CREATE TRIGGER r AFTER INSERT ON t BEGIN SELECT 1; END;",
+        "CREATE TABLE T (A); CREATE INDEX I ON T (A); CREATE VIEW V AS SELECT 1;
+         CREATE TRIGGER R AFTER INSERT ON T BEGIN SELECT 1; END;",
+    )?;
+
+    assert_eq!(
+        diff,
+        "~ table t: name t -> T\n\
+         ~ column t.a: name a -> A\n\
+         ~ index t: INDEX i (a) -> INDEX I (A)\n\
+         ~ view v: name v -> V\n\
+         ~ trigger r: name r -> R\n\
+         ~ trigger r: table t -> T"
+    );
+
+    Ok(())
+}
+
+#[test]
+fn repeated_foreign_key() -> Result<()> {
+    let diff = unequal(
+        "CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE t (a REFERENCES p)",
+        "CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE t (a REFERENCES p REFERENCES p)",
+    )?;
+
+    assert_eq!(diff, "+ foreign key t: FOREIGN KEY (a) REFERENCES p");
+    Ok(())
+}
