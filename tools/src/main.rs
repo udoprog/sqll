@@ -264,7 +264,7 @@ async fn entry(opts: &Opts) -> Result<()> {
             .allowlist_item("sqlite3_db_(readonly|handle|mutex)")
             .allowlist_item("sqlite3_mutex_(enter|leave)")
             .allowlist_item("sqlite3_(errstr|errmsg|extended_result_codes)")
-            .allowlist_item("sqlite3_(clear_bindings|busy_handler|busy_timeout|changes|total_changes|last_insert_rowid)")
+            .allowlist_item("sqlite3_(clear_bindings|busy_handler|busy_timeout|changes|changes64|total_changes|total_changes64|last_insert_rowid)")
             .allowlist_item("sqlite3_bind_parameter_(index|name)")
             .allowlist_item("sqlite3_column_(name|type|count|bytes|text|double|int64|null|blob)")
             .allowlist_item("sqlite3_bind_(bytes|text|double|int64|null|blob|parameter_count)")

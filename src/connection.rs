@@ -70,6 +70,12 @@ impl BitOr for Prepare {
     }
 }
 
+/// Convert a count of rows, which is never negative.
+#[inline]
+pub(crate) fn saturating_count(count: ffi::sqlite3_int64) -> usize {
+    usize::try_from(count.max(0)).unwrap_or(usize::MAX)
+}
+
 /// A SQLite database connection.
 ///
 /// For detailed information on how to safetly use a connection, including
@@ -1090,7 +1096,7 @@ impl Connection {
     /// ```
     #[inline]
     pub fn changes(&self) -> usize {
-        unsafe { ffi::sqlite3_changes(self.raw.as_ptr()) as usize }
+        saturating_count(unsafe { ffi::sqlite3_changes64(self.raw.as_ptr()) })
     }
 
     /// Return the total number of rows inserted, updated, and deleted by all
@@ -1115,7 +1121,7 @@ impl Connection {
     /// ```
     #[inline]
     pub fn total_changes(&self) -> usize {
-        unsafe { ffi::sqlite3_total_changes(self.raw.as_ptr()) as usize }
+        saturating_count(unsafe { ffi::sqlite3_total_changes64(self.raw.as_ptr()) })
     }
 
     /// Return the rowid of the most recent successful INSERT into a rowid table

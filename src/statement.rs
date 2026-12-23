@@ -11,6 +11,7 @@ use sqll_core::__private::read_column;
 use crate::bytes;
 #[cfg(feature = "alloc")]
 use crate::connection::HandleRef;
+use crate::connection::saturating_count;
 use crate::ffi;
 use crate::ty::Type;
 use crate::utils::{DatabaseLock, c_to_text};
@@ -647,7 +648,7 @@ impl Statement {
         // `alloc` the statement holds it open, and without it `close_v2` keeps
         // it as a zombie.
         let db = unsafe { ffi::sqlite3_db_handle(self.as_ptr()) };
-        let before = unsafe { ffi::sqlite3_total_changes(db) };
+        let before = unsafe { ffi::sqlite3_total_changes64(db) };
 
         while !self.step()?.is_done() {}
 
@@ -656,14 +657,14 @@ impl Statement {
         // changed nothing (a SELECT or DDL). The total changes only move when a
         // row was changed, so use them to tell the two apart.
         let changes = unsafe {
-            if ffi::sqlite3_total_changes(db) == before {
+            if ffi::sqlite3_total_changes64(db) == before {
                 0
             } else {
-                ffi::sqlite3_changes(db)
+                ffi::sqlite3_changes64(db)
             }
         };
 
-        Ok(changes as usize)
+        Ok(saturating_count(changes))
     }
 
     /// In one call [`reset`] the statement, [`bind`] the specified values, and

@@ -430,3 +430,23 @@ fn nul_bytes() -> Result<()> {
     assert_eq!(c.prepare("\0").err().unwrap().code(), Code::MISUSE);
     Ok(())
 }
+
+#[test]
+fn out_of_range_indexes() -> Result<()> {
+    let c = Connection::open_in_memory()?;
+    let mut stmt = c.prepare("SELECT ?")?;
+
+    for n in [1, i32::MAX as usize, u32::MAX as usize, usize::MAX] {
+        let e = stmt.bind_value(Index::BIND + n, 1).unwrap_err();
+        assert_eq!(e.code(), Code::RANGE);
+    }
+
+    stmt.bind_value(Index::BIND, 1)?;
+    assert!(stmt.step()?.is_row());
+
+    for n in [1, i32::MAX as usize, u32::MAX as usize, usize::MAX] {
+        assert_eq!(stmt.column::<i64>(n).unwrap_err().code(), Code::MISMATCH);
+    }
+
+    Ok(())
+}

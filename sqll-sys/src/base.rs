@@ -56,7 +56,13 @@ unsafe extern "C" {
     pub fn sqlite3_changes(arg1: *mut sqlite3) -> ::core::ffi::c_int;
 }
 unsafe extern "C" {
+    pub fn sqlite3_changes64(arg1: *mut sqlite3) -> sqlite3_int64;
+}
+unsafe extern "C" {
     pub fn sqlite3_total_changes(arg1: *mut sqlite3) -> ::core::ffi::c_int;
+}
+unsafe extern "C" {
+    pub fn sqlite3_total_changes64(arg1: *mut sqlite3) -> sqlite3_int64;
 }
 unsafe extern "C" {
     pub fn sqlite3_busy_handler(
