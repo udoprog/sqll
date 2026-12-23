@@ -9,6 +9,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, quote};
 use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
 use syn::{
     Data, DataStruct, DeriveInput, Error, GenericParam, Ident, Index, Lifetime, LifetimeParam,
     LitCStr, LitInt, LitStr, Member, Path, PathArguments, PathSegment, Type,
@@ -98,6 +99,10 @@ pub(super) struct Ctxt {
 }
 
 impl Ctxt {
+    fn error(&self, span: Span, message: impl fmt::Display) {
+        self.errors.borrow_mut().push(Error::new(span, message));
+    }
+
     fn spanned(&self, span: impl ToTokens, message: impl fmt::Display) {
         let err = Error::new_spanned(span, message);
         self.errors.borrow_mut().push(err);
@@ -223,11 +228,12 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
         fields,
         types,
         bindings,
+        spans,
     } = st;
 
     match what {
         What::Bind => {
-            let bindings = fields
+            let binds = fields
                 .iter()
                 .zip(bindings.iter())
                 .map(|(field, binding)| match binding {
@@ -235,15 +241,15 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
                         #bind_value_t::bind_value(&self.#field, stmt, #index::from_raw(#n))?;
                     },
                     Binding::Name(name) => quote! {{
-                        let Some(index) = #parameters_t::bind_parameter_index(stmt, #name) else {
-                            return #result::Err(#error::new(#code::MISMATCH, format_args!("bad parameter name {:?}", #name)));
+                        let ::core::option::Option::Some(index) = #parameters_t::bind_parameter_index(stmt, #name) else {
+                            return #result::Err(#error::new(#code::MISMATCH, ::core::format_args!("bad parameter name {:?}", #name)));
                         };
 
                         #bind_value_t::bind_value(&self.#field, stmt, index)?;
                     }},
                 });
 
-            let count = fields.len();
+            let count = bind_count(cx, &bindings, &spans);
 
             let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
@@ -257,7 +263,7 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
                     where
                         __S: ?Sized + #parameters_t,
                     {
-                        #(#bindings)*
+                        #(#binds)*
                         #result::Ok(())
                     }
                 }
@@ -339,7 +345,13 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
             let (impl_generics, _, where_clause) = impl_generics.split_for_impl();
             let (_, ty_generics, _) = input.generics.split_for_impl();
 
-            let count = fields.len();
+            // The columns a query has to return, which is more than the number of
+            // fields if some of them are skipped.
+            let count = checked
+                .iter()
+                .map(|(.., index)| *index as usize + 1)
+                .max()
+                .unwrap_or_default();
 
             let expanded = quote! {
                 #[automatically_derived]
@@ -369,6 +381,43 @@ fn inner(cx: &Ctxt, input: TokenStream, what: What, krate: Krate) -> Result<Toke
     }
 }
 
+/// Get the number of parameters a statement has to have for the given bindings,
+/// and reject the ones which would overwrite each other.
+///
+/// Skipped indexes count, since the statement has parameters for them. Where
+/// named parameters end up is not known, so they are taken to be next to the
+/// ones bound by index.
+fn bind_count(cx: &Ctxt, bindings: &[Binding], spans: &[Span]) -> usize {
+    let mut indexes = HashSet::new();
+    let mut names = HashSet::new();
+    let mut last = 0;
+
+    for (binding, span) in bindings.iter().zip(spans) {
+        match binding {
+            Binding::Index(n) => {
+                last = last.max(*n as usize);
+
+                if !indexes.insert(*n) {
+                    cx.error(
+                        *span,
+                        format_args!("index {} is already bound by another field", *n - 1),
+                    );
+                }
+            }
+            Binding::Name(name) => {
+                if !names.insert(name.value()) {
+                    cx.error(
+                        *span,
+                        format_args!("name {:?} is already bound by another field", name.value()),
+                    );
+                }
+            }
+        }
+    }
+
+    last.max(indexes.len() + names.len())
+}
+
 enum Binding {
     Index(c_int),
     Name(LitCStr),
@@ -379,6 +428,7 @@ struct Struct {
     fields: Vec<Member>,
     types: Vec<Type>,
     bindings: Vec<Binding>,
+    spans: Vec<Span>,
 }
 
 enum Name {
@@ -461,7 +511,7 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
                 Some(LitCStr::new(&c_str, name.span()))
             }
             (What::Bind, Name::None, Some(ident)) if attrs.named => {
-                let name = format!(":{ident}");
+                let name = format!(":{}", ident.unraw());
 
                 let Ok(c_str) = CString::new(name.clone()) else {
                     cx.spanned(
@@ -510,6 +560,10 @@ fn expand_struct(cx: &Ctxt, data: &DataStruct, attrs: &Attrs, what: What) -> Res
         st.fields.push(member);
         st.types.push(field.ty.clone());
         st.bindings.push(access);
+        st.spans.push(match &field.ident {
+            Some(ident) => ident.span(),
+            None => field.ty.span(),
+        });
     }
 
     Ok(st)

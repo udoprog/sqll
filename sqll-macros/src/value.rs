@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use proc_macro2::{Literal, Span, TokenStream};
 use quote::{ToTokens, quote};
+use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{
     Data, DataEnum, DataStruct, DeriveInput, Error, Expr, ExprLit, ExprUnary, Fields, GenericParam,
@@ -632,8 +633,10 @@ fn expand_enum(
 
                 let name = match (&v.rename, attrs.rename_all) {
                     (Some(rename), _) => rename.value(),
-                    (None, Some((rename_all, _))) => rename_all.apply(&variant.ident.to_string()),
-                    (None, None) => variant.ident.to_string(),
+                    (None, Some((rename_all, _))) => {
+                        rename_all.apply(&variant.ident.unraw().to_string())
+                    }
+                    (None, None) => variant.ident.unraw().to_string(),
                 };
 
                 Value::Text(name)
@@ -691,6 +694,8 @@ fn expand_enum(
             let fallback = match &other {
                 Some((variant, _)) => quote!(_ => #result::Ok(Self::#variant),),
                 None => {
+                    let ident = ident.unraw();
+
                     let message = match mode {
                         Mode::Integer => format!("unknown {ident} value {{}}"),
                         Mode::Text => format!("unknown {ident} value {{:?}}"),
@@ -725,6 +730,17 @@ fn expand_enum(
         }
         What::BindValue => {
             let bind_value_t = tokens.path(&["BindValue"]);
+
+            // An enum without variants has no value to bind. Matching on it by
+            // value is what tells the compiler so.
+            if variants.is_empty() {
+                let body = quote! {{
+                    let _ = (stmt, index);
+                    match *self {}
+                }};
+
+                return Some(bind_value_impls(tokens, ident, &input.generics, body));
+            }
 
             let read = match mode {
                 Mode::Integer => quote!(i64),

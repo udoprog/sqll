@@ -604,6 +604,8 @@ pub use self::version::{lib_version, lib_version_number};
 /// that by adding 1 to the specified index in order to be compatible with other
 /// derives.
 ///
+/// Using the same index or name for more than one field is an error.
+///
 /// ```
 /// use sqll::{Bind, Connection};
 ///
@@ -795,6 +797,9 @@ pub use sqll_macros::Bind;
 ///
 /// This allows the index being used for a particular field to be overridden.
 ///
+/// Columns can be skipped. A [`TypedStatement`] still requires the query to
+/// return every column up to the last one which is read, and none after it.
+///
 /// ```
 /// use sqll::Row;
 ///
@@ -821,9 +826,7 @@ pub use sqll_macros::Bind;
 ///
 /// # Errors
 ///
-/// Trying to use the same index multiple times results in an error. This is to
-/// ensure that the implementation follows the safety requirements of the [`Row`
-/// trait].
+/// Trying to use the same index multiple times results in an error.
 ///
 /// ```compile_fail
 /// use sqll::Row;
@@ -837,7 +840,6 @@ pub use sqll_macros::Bind;
 /// }
 /// ```
 ///
-/// [`Row` trait]: crate::Row
 /// [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]

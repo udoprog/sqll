@@ -2,6 +2,7 @@ use core::cell::RefCell;
 
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
+use syn::ext::IdentExt;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
 use syn::{Error, Expr, ExprLit, Ident, ItemStruct, Lit, LitStr, Member};
@@ -191,7 +192,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
         let (read_only_method, prepare_failed, not_thread_safe, build_failed, name, lazy_member) =
             match f.ident {
                 Some(ref name) => {
-                    let message = name.to_string();
+                    let message = name.unraw().to_string();
 
                     (
                         Ident::new("field_not_read_only", Span::call_site()),
@@ -215,7 +216,7 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
         let read_only_check = read_only.then(|| {
             quote! {
                 if !stmt.is_read_only() {
-                    return Err(#pool_error::#read_only_method(#name));
+                    return ::core::result::Result::Err(#pool_error::#read_only_method(#name));
                 }
             }
         });
@@ -300,25 +301,25 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
                 #check
 
                 let stmt = match c.prepare_with(#query).persistent().build() {
-                    Ok(stmt) => stmt,
-                    Err(error) => {
-                        return Err(#pool_error::#prepare_failed(#name, error));
+                    ::core::result::Result::Ok(stmt) => stmt,
+                    ::core::result::Result::Err(error) => {
+                        return ::core::result::Result::Err(#pool_error::#prepare_failed(#name, error));
                     }
                 };
 
                 let stmt = match unsafe { stmt.into_send() } {
-                    Ok(stmt) => stmt,
-                    Err(error) => {
-                        return Err(#pool_error::#not_thread_safe(#name, error));
+                    ::core::result::Result::Ok(stmt) => stmt,
+                    ::core::result::Result::Err(error) => {
+                        return ::core::result::Result::Err(#pool_error::#not_thread_safe(#name, error));
                     }
                 };
 
                 #read_only_check
 
                 match <#ty as #try_from_t<#send_statement>>::try_from(stmt) {
-                    Ok(stmt) => stmt,
-                    Err(error) => {
-                        return Err(#pool_error::#build_failed(#name, error));
+                    ::core::result::Result::Ok(stmt) => stmt,
+                    ::core::result::Result::Err(error) => {
+                        return ::core::result::Result::Err(#pool_error::#build_failed(#name, error));
                     }
                 }
             }});
@@ -338,19 +339,19 @@ fn inner(cx: &Ctxt, input: TokenStream) -> Result<TokenStream, ()> {
     Ok(quote! {
         #[automatically_derived]
         impl #impl_generics #statements_t for #ident #type_generics #where_clause {
-            fn build(c: &mut #connection) -> Result<Self, #pool_error> {
+            fn build(c: &mut #connection) -> ::core::result::Result<Self, #pool_error> {
                 #assert_read_only_impl
 
                 #(let #variables = #builders;)*
 
-                Ok(Self {
+                ::core::result::Result::Ok(Self {
                     #(#members: #variables,)*
                 })
             }
 
-            fn prepare_all(&mut self) -> Result<(), #pool_error> {
+            fn prepare_all(&mut self) -> ::core::result::Result<(), #pool_error> {
                 #(#prepares)*
-                Ok(())
+                ::core::result::Result::Ok(())
             }
         }
 

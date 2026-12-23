@@ -43,7 +43,9 @@ use crate::{BindValue, Error, Parameters};
 /// # Ok::<_, sqll::Error>(())
 /// ```
 pub trait Bind {
-    /// The number of parameters that this binding binds.
+    /// The number of parameters a statement has to have for this binding.
+    ///
+    /// This is more than the number of values if some indexes are skipped.
     const COUNT: usize;
 
     /// Bind this value into the given [`Statement`](https://docs.rs/sqll/latest/sqll/struct.Statement.html).

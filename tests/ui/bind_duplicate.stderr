@@ -1,0 +1,17 @@
+error: index 1 is already bound by another field
+ --> tests/ui/bind_duplicate.rs:8:5
+  |
+8 |     b: i64,
+  |     ^
+
+error: index 0 is already bound by another field
+  --> tests/ui/bind_duplicate.rs:12:37
+   |
+12 | struct Tuple(i64, #[sql(index = 0)] i64);
+   |                                     ^^^
+
+error: name ":a" is already bound by another field
+  --> tests/ui/bind_duplicate.rs:19:5
+   |
+19 |     b: i64,
+   |     ^

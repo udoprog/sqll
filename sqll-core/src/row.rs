@@ -117,7 +117,9 @@ pub trait Row<'stmt>
 where
     Self: Sized,
 {
-    /// The number of columns that this row reads.
+    /// The number of columns a query has to return for this row.
+    ///
+    /// This is more than the number of fields if some columns are skipped.
     const COUNT: usize;
 
     /// Constructs an instance of `Self` from the given row.
