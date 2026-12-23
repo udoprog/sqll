@@ -12,7 +12,7 @@ Efficient interface to [SQLite] that doesn't get in your way.
 ## Usage
 
 The two primary methods to interact with an SQLite database through this
-crate is through [`execute`] and [`prepare`].
+crate are [`execute`] and [`prepare`].
 
 The [`execute`] function is used for batch statements, and allows for
 multiple queries to be specified. [`prepare`] only allows for a single
@@ -143,7 +143,7 @@ query.reset()?;
 
 #### Efficient use of prepared Statements
 
-Correct handling of prepared statements are crucial to get good performance
+Correct handling of prepared statements is crucial to get good performance
 out of sqlite. They contain all the state associated with a query and are
 expensive to construct so they should be re-used.
 
@@ -249,15 +249,16 @@ assert!(diff.is_empty(), "schema differs:\n{diff}");
 
 #### Use in asynchronous contexts
 
-In order for sqlite to be used in asynchronous contexts, the [`Statement`]
-object usually needs to be `Send` and external synchronization necessary.
-Since sqlite is a synchronous library we have to defer any work done to a
-thread pool such as the one provided by [`tokio::task::spawn_blocking`]. To
-make a [`Statement`] `Send` you can use [`Statement::into_send`], but using
-it is `unsafe` since correct behavior depends on the build and runtime
-configuration of the sqlite library in use.
+Since sqlite is a synchronous library, any work has to be deferred to a
+thread pool such as the one provided by [`tokio::task::spawn_blocking`]. The
+[`Pool`] takes care of this: [`Pool::read`] and [`Pool::write`] run a closure
+with one of its connections on a blocking thread, without any `unsafe`. See
+[`examples/pool.rs`] for a complete example.
 
-See the [`tokio_async` example] for a complete example.
+Without a pool, the [`Statement`] object has to be `Send` and accesses to it
+synchronized. [`Statement::into_send`] makes it `Send`, but is `unsafe` since
+correct behavior depends on the build and runtime configuration of the
+sqlite library in use. See the [`tokio_async` example] for how to do this.
 
 <br>
 
@@ -377,7 +378,6 @@ have been copied under the MIT license.
 [`Statements` derive]: https://docs.rs/sqll/latest/sqll/derive.Statements.html
 [`Synchronous`]: https://docs.rs/sqll/latest/sqll/enum.Synchronous.html
 [`tokio`]: https://docs.rs/tokio/latest/tokio/index.html
-[`prepare_with`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare_with
 [`prepare`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.prepare
 [`PrepareWith::persistent`]: https://docs.rs/sqll/latest/sqll/struct.PrepareWith.html#method.persistent
 [`Ref`]: https://docs.rs/sqll/latest/sqll/struct.Ref.html
@@ -394,7 +394,6 @@ have been copied under the MIT license.
 [`TypedStatement`]: https://docs.rs/sqll/latest/sqll/struct.TypedStatement.html
 [`typed`]: https://docs.rs/sqll/latest/sqll/typed/index.html
 [binding query parameters]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind
-[calling `execute`]: https://docs.rs/sqll/latest/sqll/struct.Connection.html#method.execute
 [reading rows]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.next
 [SQLite]: https://www.sqlite.org
 [Statement::bind]: https://docs.rs/sqll/latest/sqll/struct.Statement.html#method.bind

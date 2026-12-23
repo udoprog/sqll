@@ -377,7 +377,7 @@ where
     /// let pool = Arc::new(pool);
     ///
     /// pool.write(|w| w.insert.execute("Alice")).await??;
-    /// let count = pool.read(|r| r.count.next::<i64>()).await??;
+    /// let count = pool.read(|r| r.count.first::<i64>(())).await??;
     /// assert_eq!(count, Some(1));
     /// # Ok(())
     /// # }
@@ -1282,12 +1282,10 @@ where
     /// // A reader is not held up by the writer, and does not see its
     /// // uncommitted changes.
     /// let mut read = pool.shared().await?;
-    /// read.count.reset()?;
-    /// assert_eq!(read.count.next::<i64>()?, Some(0));
-    /// read.count.reset()?;
+    /// assert_eq!(read.count.first::<i64>(())?, Some(0));
     ///
     /// c.execute("COMMIT")?;
-    /// assert_eq!(read.count.next::<i64>()?, Some(1));
+    /// assert_eq!(read.count.first::<i64>(())?, Some(1));
     /// # Ok::<_, anyhow::Error>(())
     /// # })?;
     /// # Ok::<_, anyhow::Error>(())
@@ -1385,7 +1383,7 @@ where
     /// drop(write);
     ///
     /// let mut read = pool.shared().await?;
-    /// assert_eq!(read.count.next::<i64>()?, Some(1));
+    /// assert_eq!(read.count.first::<i64>(())?, Some(1));
     /// # Ok::<_, anyhow::Error>(())
     /// # })?;
     /// # Ok::<_, anyhow::Error>(())
@@ -1647,7 +1645,7 @@ where
     }
 }
 
-/// An shared guard to the pool.
+/// A shared guard to the pool.
 ///
 /// See [`Pool::shared`] for more details.
 pub struct SharedGuard<R, W> {
