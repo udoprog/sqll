@@ -17,7 +17,7 @@ concurrency:
 env:
   RUSTDOCFLAGS: "-D warnings"
   RUSTFLAGS: "-D warnings"
-  VCPKG_GIT_COMMIT_ID: af752f21c9d79ba3df9cb0250ce2233933f58486
+  VCPKG_GIT_COMMIT_ID: 9eec002df1cd109f8f104cd966a763daf9751489
 
 jobs:
   msrv:
