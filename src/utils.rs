@@ -1,4 +1,4 @@
-use core::ffi::CStr;
+use core::ffi::{CStr, c_char};
 
 use crate::Text;
 
@@ -20,7 +20,7 @@ pub(crate) use __sqlite3_try as sqlite3_try;
 
 /// Coerce a null-terminated string into UTF-8, returning `None` if the pointer
 /// is null.
-pub(crate) unsafe fn c_to_text<'a>(ptr: *const i8) -> Option<&'a Text> {
+pub(crate) unsafe fn c_to_text<'a>(ptr: *const c_char) -> Option<&'a Text> {
     if ptr.is_null() {
         return None;
     }
@@ -31,7 +31,7 @@ pub(crate) unsafe fn c_to_text<'a>(ptr: *const i8) -> Option<&'a Text> {
     Some(Text::new(c_str.to_bytes()))
 }
 
-pub(crate) unsafe fn c_to_error_text(ptr: *const i8) -> &'static Text {
+pub(crate) unsafe fn c_to_error_text(ptr: *const c_char) -> &'static Text {
     // NB: This is the same message as set by sqlite.
     static DEFAULT_MESSAGE: &Text = Text::from_bytes(b"not an error");
     unsafe { c_to_text(ptr).unwrap_or(DEFAULT_MESSAGE) }
